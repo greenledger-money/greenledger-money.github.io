@@ -257,3 +257,18 @@ export function realizedTxnPlan({ trades, txns, gainCatId, lossCatId, rateFor, a
   }
   return plan;
 }
+
+/** 查帳機器人送來的券商成交（pending_items.payload）→「記一筆成交」的表單 */
+export function botTradeForm(p, pendingId, settings = {}) {
+  const market = p.market === 'US' ? 'US' : 'TW';
+  const symbol = String(p.symbol ?? '').trim().toUpperCase();
+  return {
+    brokerage_account_id: p.brokerage_account_id, settlement_account_id: p.settlement_account_id,
+    market, symbol, name: p.name ?? '', kind: guessKind(market, symbol), side: p.side,
+    trade_date: p.trade_date,
+    settle_date: p.settle_date || defaultSettleDate(p.trade_date, market === 'US' ? settings.usSettleDays ?? 1 : settings.twSettleDays ?? 2),
+    shares: Number(p.shares), price: Number(p.price), fee: Number(p.fee) || 0, tax: Number(p.tax) || 0,
+    currency: currencyOfMarket(market), settle_amount: p.settle_amount ?? '', order_no: p.order_no ?? '',
+    note: '查帳機器人', pending_item_id: pendingId,
+  };
+}

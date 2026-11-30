@@ -254,6 +254,33 @@ select t.ok((select count(*) from public.pending_items where source = 'shortcut'
 select t.ok((select last_used_at is not null from public.inbox_tokens limit 1), '記帳碼記錄最後使用時間');
 select set_config('role', 'postgres', false);
 select t.ok((select count(*) from public.transactions where source = 'shortcut' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0, '捷徑不會寫到別人帳上');
+
+-- ================= 自動查帳機器人送券商成交 =================
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+insert into public.accounts (id, name, type) values ('b0000000-0000-0000-0000-0000000000b1', 'B 台股證券', 'brokerage'), ('b0000000-0000-0000-0000-0000000000b2', 'B 交割戶', 'bank');
+insert into public.stock_trades (brokerage_account_id, market, symbol, name, side, trade_date, shares, price, currency, settlement_account_id, order_no)
+values ('b0000000-0000-0000-0000-0000000000b1', 'TW', '00830', '國泰費城半導體', 'buy', '2026-10-19', 200, 82.5, 'TWD', 'b0000000-0000-0000-0000-0000000000b2', '20261019-k0AmE');
+select t.as_user(null);
+select t.throws($$select public.inbox_add_trades('wrong-token-0123456789-0123456789-0123', '[]')$$, '記帳碼不對', '機器人：記帳碼錯的不能寫');
+create temp table t_bot as select public.inbox_add_trades('b-token-0123456789-0123456789-0123456789', $j$[
+  {"market":"TW","name":"國泰費城半導體","side":"buy","trade_date":"2026-10-19","shares":200,"price":82.5,"fee":6,"order_no":"20261019-k0AmE"},
+  {"market":"TW","name":"國泰費城半導體","side":"buy","trade_date":"2026-11-20","settle_date":"2026-11-24","shares":100,"price":90,"fee":3,"settle_amount":9003,"order_no":"20261120-k1111"},
+  {"market":"TW","name":"神秘股","side":"sell","trade_date":"2026-11-20","shares":10,"price":50,"order_no":"20261120-k2222"},
+  {"market":"US","symbol":"QQQM","side":"buy","trade_date":"2026-11-20","shares":0.97194,"price":308.66,"fee":0.1,"settle_amount":9527,"order_no":"US-70066837"},
+  {"market":"TW","name":"國泰費城半導體","side":"buy","trade_date":"2026-11-20","shares":0,"price":90,"order_no":"20261120-k3333"},
+  {"market":"TW","name":"國泰費城半導體","side":"buy","trade_date":"2026-11-20","shares":100,"price":90,"order_no":"20261120-k1111"}
+]$j$) as r;
+select t.ok((select array_agg(e->>'status' order by n) from t_bot, jsonb_array_elements(r->'items') with ordinality as x(e, n))
+  = array['duplicate','queued','pending','pending','invalid','duplicate'], '機器人：已記過的跳過、資料齊全的自動入帳、對不到的進待確認、錯的拒收');
+select t.ok((select r->'items'->1->>'symbol' from t_bot) = '00830', '機器人：只有名稱也找得到代號');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+select t.ok((select count(*) from public.pending_items where source = 'broker') = 3, '機器人：B 有 3 筆券商待確認');
+select t.ok((select (payload->>'auto')::boolean and payload->>'brokerage_account_id' = 'b0000000-0000-0000-0000-0000000000b1'
+               and payload->>'settlement_account_id' = 'b0000000-0000-0000-0000-0000000000b2'
+             from public.pending_items where dedupe_key = 'trade:20261120-k1111'), '機器人：自動帶入證券戶和交割戶');
+select t.ok((select not (payload->>'auto')::boolean from public.pending_items where dedupe_key = 'trade:US-70066837'), '機器人：沒有美股證券戶 → 留在待確認');
+select set_config('role', 'postgres', false);
+select t.ok((select count(*) from public.pending_items where dedupe_key like 'trade:%' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0, '機器人：不會寫到別人帳上');
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 -- 朋友欠款：交易可以記「誰」
 insert into public.transactions (type, account_id, amount, category_id, counterparty) values ('expense','b0000000-0000-0000-0000-00000000000c', 10, 'cb000000-0000-0000-0000-000000000001', '小明');
@@ -315,7 +342,7 @@ select t.ok((select count(*) from public.transactions where user_id = 'aaaaaaaa-
         and (select count(*) from public.stock_trades where user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0
         and (select count(*) from public.pending_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0,
   '刪帳號：所有資料一起刪掉（含系統帳戶、系統分類）');
-select t.ok((select count(*) from public.accounts where user_id = 'bbbbbbbb-0000-0000-0000-000000000002') = 1, '刪帳號不影響其他人');
+select t.ok((select count(*) from public.accounts where user_id = 'bbbbbbbb-0000-0000-0000-000000000002') = 3, '刪帳號不影響其他人');
 
 
 -- ================= 異地還原：帳號刪掉後，用快照還原到一個新帳號（模擬新的 Supabase 專案重新註冊） =================

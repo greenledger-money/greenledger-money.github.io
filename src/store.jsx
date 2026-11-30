@@ -8,7 +8,7 @@ import { OFFLINE_TABLES, applyOp, applyOps, flushOps, isNetworkError, readOutbox
 import { buildTree } from './lib/categories.js';
 import { makeFx } from './lib/fx.js';
 import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, uid } from './lib/ledger.js';
-import { runFifo, makePriceBook, valuePositions, stockValueByAccount, tradeNetAmount, realizedTxnPlan } from './lib/stocks.js';
+import { runFifo, makePriceBook, valuePositions, stockValueByAccount, tradeNetAmount, realizedTxnPlan, botTradeForm } from './lib/stocks.js';
 import { dueOccurrences, occurrenceDate } from './lib/recurring.js';
 import { DEFAULT_SETTINGS, defaultAccountRows, defaultCategoryRows, missingSystemRows } from './lib/defaults.js';
 import { CURRENCIES, round2 } from './lib/money.js';
@@ -627,13 +627,47 @@ export function LedgerProvider({ backend, user, children }) {
       return out;
     }
 
+    /**
+     * 查帳機器人送來的成交：照「記一筆成交」存好。
+     * 用小樹點數折抵的，交割戶會被扣一筆轉帳，另外記一筆收入「點數折抵」把它補回來。
+     */
+    async function applyBrokerPending(item) {
+      const p = item.payload ?? {};
+      const saved = await saveTrade(botTradeForm(p, item.id, d.settings));
+      const points = Number(p.points) || 0;
+      if (points > 0 && saved.settlement_account_id) {
+        let cat = d.categories.find((c) => c.kind === 'income' && !c.archived && c.name === '點數折抵');
+        if (!cat) [cat] = await insertRows('categories', [{ id: uid(), kind: 'income', name: '點數折抵', parent_id: null, sort_order: 99 }]);
+        await insertRows('transactions', [{
+          id: uid(), type: 'income', occurred_at: startOfDayIso(saved.settle_date || saved.trade_date), account_id: saved.settlement_account_id,
+          amount: points, fx_rate: 1, category_id: cat.id, note: `小樹點數折抵 ${saved.symbol}`, source: 'stock', is_exception: false,
+        }]);
+      }
+      return saved;
+    }
+
     return {
+      applyBrokerPending,
       setCategoryException, pastNotException,
       saveTxn, deleteTxn, saveAccount, saveCategory, saveTemplate, useInstantTemplate, saveRecurring,
       confirmRecurring, skipPending, saveTrade, deleteTrade, saveDividend, deleteDividend, saveManualPrice,
       updateSettings, bulkInsert, insertRows, updateRow, removeRows, reorder, reload: load,
     };
   }, [derived, insertRows, updateRow, removeRows, load]);
+
+  // 查帳機器人送來、資料齊全的券商成交：打開 app 時自動入帳（失敗的留在待確認讓人檢查）
+  const autoTried = useRef(new Set());
+  useEffect(() => {
+    if (!derived || !actions || backend.kind !== 'supabase') return;
+    const todo = derived.pending.filter((p) => p.source === 'broker' && p.payload?.auto && !autoTried.current.has(p.id));
+    if (!todo.length) return;
+    todo.forEach((p) => autoTried.current.add(p.id));
+    (async () => {
+      for (const p of todo.sort((a, b) => String(a.payload.trade_date).localeCompare(String(b.payload.trade_date)))) {
+        try { await actions.applyBrokerPending(p); } catch (e) { console.warn('查帳機器人成交自動入帳失敗', p.id, e); }
+      }
+    })();
+  }, [derived, actions, backend.kind]);
 
   const fullStatus = useMemo(() => ({ ...status, queued }), [status, queued]);
   const value = useMemo(() => ({ backend, user, status: fullStatus, data: derived, actions }), [backend, user, fullStatus, derived, actions]);
