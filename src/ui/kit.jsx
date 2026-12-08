@@ -3,6 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { fmt } from '../lib/money.js';
 import { friendlyError } from '../data/errors.js';
+import { CuteIcon } from './cute.jsx';
+
+// 粉紅主題：Tile 換成彩色圖示，頁面換成粉紅版面
+const PinkCtx = createContext(false);
+export const PinkProvider = PinkCtx.Provider;
+export const usePink = () => useContext(PinkCtx);
 
 // ---------- 圖示（線條 SVG） ----------
 const PATHS = {
@@ -81,7 +87,14 @@ const PATHS = {
 };
 /** 圓角方塊裡的圖示（像「更多」清單左邊那種） */
 export function Tile({ name, tone = '', round = false, size }) {
+  const pink = useContext(PinkCtx);
+  if (pink) return <Cute name={name} size={size} />;
   return <span className={`tile ${tone} ${round ? 'round' : ''}`} style={size ? { width: size, height: size } : undefined}><Icon name={name} /></span>;
+}
+
+/** 彩色圖示（粉紅主題用） */
+export function Cute({ name, size, className = '' }) {
+  return <span className={`tile cute ${className}`} style={size ? { width: size, height: size } : undefined}><CuteIcon name={name} path={PATHS[name]} /></span>;
 }
 
 // 分類 → 圖示：從最底層往上找第一個對得上的關鍵字
@@ -295,7 +308,7 @@ export function Field({ label, hint, children }) {
 }
 
 // ---------- 底部面板 ----------
-export function Sheet({ title, onClose, onSave, saveLabel = '儲存', saving, full, children }) {
+export function Sheet({ title, onClose, onSave, saveLabel = '儲存', saving, full, bare, className = '', children }) {
   useEffect(() => { lockScroll(); return unlockScroll; }, []);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -307,13 +320,17 @@ export function Sheet({ title, onClose, onSave, saveLabel = '儲存', saving, fu
   // 用 portal 放到最外層：從記帳畫面裡再開的視窗（例如選分類）不會沿用外面欄位的樣式
   return createPortal(
     <div className="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`sheet ${full ? 'full' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-head">
-          <button type="button" className="link" onClick={onClose}>取消</button>
-          <h3>{title}</h3>
-          {onSave ? <button type="button" className="link" onClick={onSave} disabled={saving}>{saving ? '儲存中' : saveLabel}</button> : <span style={{ minWidth: 64 }} />}
-        </div>
-        <div className="sheet-body">{children}</div>
+      <div className={`sheet ${full ? 'full' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+        {bare ? children : (
+          <>
+            <div className="sheet-head">
+              <button type="button" className="link" onClick={onClose}>取消</button>
+              <h3>{title}</h3>
+              {onSave ? <button type="button" className="link" onClick={onSave} disabled={saving}>{saving ? '儲存中' : saveLabel}</button> : <span style={{ minWidth: 64 }} />}
+            </div>
+            <div className="sheet-body">{children}</div>
+          </>
+        )}
       </div>
     </div>,
     document.body,

@@ -9,9 +9,10 @@ import { TXN_LABEL } from '../lib/ledger.js';
 import { dayLabel, todayStr } from '../lib/dates.js';
 import { fmt } from '../lib/money.js';
 
-export function More() {
+/** 「更多」的項目：[頁面, 圖示, 名稱, 小字] */
+export function useMoreLinks() {
   const { data, user } = useLedger();
-  const links = [
+  return [
     ['transactions', 'doc', '明細', ''],
     ['friends', 'people', '朋友欠款', data.friendsOwe && data.balances.get(data.friendsOwe.id) > 0 ? `還欠 ${Math.round(data.balances.get(data.friendsOwe.id)).toLocaleString()}` : ''],
     ['goals', 'star', '存錢目標', (data.settings.goals ?? []).length ? `${data.settings.goals.length} 個目標` : ''],
@@ -27,6 +28,10 @@ export function More() {
     ['export', 'download', '匯出 CSV', ''],
     ['settings', 'gear', '設定', user.demo ? '試用模式' : user.email],
   ];
+}
+
+export function More() {
+  const links = useMoreLinks();
   return (
     <Page title="更多">
       <div className="list">

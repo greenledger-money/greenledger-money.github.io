@@ -1,11 +1,11 @@
 // 記一筆（新增／修改）：支出、收入、轉帳；內建計算機鍵盤；分帳；轉帳手續費；外幣自動帶匯率
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, useAction, useUI } from './kit.jsx';
+import { Cute, Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, go, useAction, usePink, useUI } from './kit.jsx';
 import { AccountSelect, CategoryPicker } from './pickers.jsx';
 import { evaluate, hasOperator, press } from '../lib/calc.js';
 import { fmt, round2 } from '../lib/money.js';
-import { addDays, fromInputDateTime, toInputDateTime } from '../lib/dates.js';
+import { addDays, fromInputDateTime, toInputDateTime, todayStr } from '../lib/dates.js';
 import { exceptionSource } from '../lib/categories.js';
 import { costRate, foreignFeeOf, foreignToTwd } from '../lib/ledger.js';
 
@@ -106,6 +106,11 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [advanced, setAdvanced] = useState(false);
   const advRef = useRef(null);
   const [pickCat, setPickCat] = useState(false);
+  // 粉紅主題：分類直接排成格子、計算機一直在下面
+  const pink = usePink();
+  const [catTab, setCatTab] = useState('recent');
+  const [drill, setDrill] = useState(null);
+  const [padOpen, setPadOpen] = useState(true);
 
   const acc = accById.get(accountId);
   const toAcc = accById.get(toAccountId);
@@ -160,12 +165,14 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
 
   const onKey = (k) => {
     setError('');
-    const replace = freshAmount && active === 'amount' && /^[0-9.]/.test(k);
-    if (active === 'amount') setFreshAmount(false);
-    setEx((e) => ({ ...e, [active]: press(replace ? '' : e[active], k) }));
-    if (active === 'to_amount') setManual((m) => ({ ...m, toAmount: true }));
-    if (active === 'twd') setManual((m) => ({ ...m, twd: true }));
-    if (active === 'amount' && foreignPay) setManual((m) => ({ ...m, twd: false })); // 改了外幣金額 → 台幣重算
+    const field = active ?? 'amount'; // 粉紅主題的鍵盤一直開著，沒選欄位時就是金額
+    if (!active) setActive('amount');
+    const replace = freshAmount && field === 'amount' && /^[0-9.]/.test(k);
+    if (field === 'amount') setFreshAmount(false);
+    setEx((e) => ({ ...e, [field]: press(replace ? '' : e[field], k) }));
+    if (field === 'to_amount') setManual((m) => ({ ...m, toAmount: true }));
+    if (field === 'twd') setManual((m) => ({ ...m, twd: true }));
+    if (field === 'amount' && foreignPay) setManual((m) => ({ ...m, twd: false })); // 改了外幣金額 → 台幣重算
   };
   const finishKeypad = () => {
     setEx((e) => { const v = evaluate(e[active]); return v == null ? e : { ...e, [active]: String(v) }; });
@@ -297,8 +304,82 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     </div>
   );
 
+  const fxBlock = (
+    <>
+      {foreignPay && (
+        <button type="button" className={`fxline ${active === 'twd' ? 'active' : ''}`} onClick={() => { setEx((e) => ({ ...e, twd: '' })); setActive('twd'); }} aria-label="台幣金額（帳單出來可以改）">
+          <span className="grow">
+            {manual.twd ? '台幣（自己填的）' : `匯率 ${payRate ? Math.round(payRate * 10000) / 10000 : '—'}${feePct ? `＋海外手續費 ${feePct}%` : ''}`}
+          </span>
+          <b className="num">{active === 'twd' && ex.twd ? fmt(evaluate(ex.twd) ?? 0) : twdAmount != null ? `≈ ${fmt(twdAmount)}` : '—'}</b>
+          <Icon name="chev" className="chev" />
+        </button>
+      )}
+      {currency !== 'TWD' && type === 'expense' && cost && !manual.fx && amount > 0 && (
+        <div className="fxline static"><span className="grow">用換匯成本 1 {currency} ＝ {Math.round(cost * 10000) / 10000} 元</span><b className="num">≈ {fmt(amount * cost)}</b></div>
+      )}
+    </>
+  );
+  const splitBlock = (
+    <>
+      {split && (
+        <div className="formlist">
+          <div className="frow"><span className="lbl">自己的部分</span><div className="ctrl"><MiniAmount label="自己的部分" expr={ex.mine} active={active === 'mine'} onFocus={() => setActive('mine')} currency={foreignPay ?? currency} placeholder="沒吃就填 0" /></div></div>
+          {whoRow}
+          <div className="frow small muted" style={{ minHeight: 40 }}>
+            支出 {fmt(evaluate(ex.mine) ?? 0, foreignPay ?? currency)}，{fmt(Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0)), foreignPay ?? currency)} 記到「朋友欠我」
+          </div>
+        </div>
+      )}
+      {friendsXfer && <div className="formlist">{whoRow}</div>}
+    </>
+  );
+  const advRows = (
+    <>
+      {type === 'expense' && !original && !initial.pending_item_id && (
+        <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); }} /></div>
+      )}
+      {type !== 'transfer' && (
+        <div className="frow">
+          <label htmlFor="spread">平攤</label>
+          <div className="ctrl">
+            <select id="spread" value={spread} onChange={(e) => setSpread(e.target.value)} onFocus={() => setActive(null)}>
+              <option value="">不平攤</option>
+              {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24, 36].map((n) => <option key={n} value={n}>{n} 個月</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+      {type !== 'transfer' && Number(spread) >= 2 && (evaluate(ex.amount) ?? 0) > 0 && (
+        <p className="small muted" style={{ margin: '0 4px' }}>帳戶照樣扣一筆；報表、預算從這個月起每月算 {fmt(((split ? evaluate(ex.mine) : evaluate(ex.amount)) ?? 0) / Number(spread))}</p>
+      )}
+      {currency !== 'TWD' && (
+        <div className="frow">
+          <label htmlFor="fx">{currency} 匯率</label>
+          <div className="ctrl"><input id="fx" inputMode="decimal" value={fxRate} placeholder="請輸入" onFocus={() => setActive(null)} onChange={(e) => { setFxRate(e.target.value); setManual((m) => ({ ...m, fx: true })); }} /></div>
+        </div>
+      )}
+      {type === 'transfer' && toCurrency !== 'TWD' && toCurrency !== currency && (
+        <div className="frow">
+          <label htmlFor="tofx">{toCurrency} 匯率</label>
+          <div className="ctrl"><input id="tofx" inputMode="decimal" value={toFxRate} placeholder="請輸入" onFocus={() => setActive(null)} onChange={(e) => { setToFxRate(e.target.value); setManual((m) => ({ ...m, toFx: true })); }} /></div>
+        </div>
+      )}
+      {canTemplate && (
+        <div className="frow">
+          <span className="lbl">存成範本</span>
+          <div className="ctrl" style={{ gap: 8 }}>
+            <input placeholder="範本名稱" value={tplName ?? ''} onFocus={() => setActive(null)} onChange={(e) => setTplName(e.target.value)} />
+            <button type="button" className="btn" style={{ minHeight: 36 }} onClick={saveAsTemplate} disabled={busy}>存</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   const applyTemplate = (t) => {
     changeType(t.type);
+    setCatTab('recent'); setDrill(null);
     if (t.account_id && accById.get(t.account_id)) setAccountId(t.account_id);
     setToAccountId(t.to_account_id ?? null);
     if (t.type !== 'transfer') setCategoryId(t.category_id ?? null);
@@ -309,6 +390,195 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     if (t.amount == null || t.amount === '') setActive('amount');
   };
 
+  const templateList = (
+    <div className="list">
+      {data.templates.length ? data.templates.map((t) => (
+        <button key={t.id} type="button" className="item" onClick={() => applyTemplate(t)}>
+          {t.type === 'transfer' ? <Tile name="swap" tone="plain" round size={38} /> : <Tile name={categoryIcon(data.tree, t.category_id)} tone={t.type === 'income' ? 'income' : ''} round size={38} />}
+          <div className="main"><div className="title">{t.name}</div><div className="sub">{t.type === 'transfer' ? `${accById.get(t.account_id)?.name ?? ''} → ${accById.get(t.to_account_id)?.name ?? ''}` : t.category_id ? data.tree.path(t.category_id) : ''}</div></div>
+          {t.amount != null && t.amount !== '' && <span className="num">{fmt(t.amount)}</span>}
+        </button>
+      )) : <div className="empty">還沒有範本</div>}
+    </div>
+  );
+
+  if (pink) {
+    const kind = type === 'transfer' ? 'expense' : type;
+    const live = (n) => !n.archived || n.id === categoryId;
+    const hasKids = (n) => n.children.some(live);
+    const roots = (data.tree.roots[kind] ?? []).filter(live);
+    // 常用：最近 300 筆裡記最多次的分類
+    const cnt = new Map();
+    let seen = 0;
+    for (const t of data.transactions) {
+      if (t.type !== kind || !t.category_id) continue;
+      if (++seen > 300) break;
+      cnt.set(t.category_id, (cnt.get(t.category_id) ?? 0) + 1);
+    }
+    const recent = [...cnt].sort((a, b) => b[1] - a[1]).map(([id]) => data.tree.byId.get(id)).filter((n) => n && !n.archived && n.kind === kind).slice(0, 12);
+    const ctab = catTab === 'recent' && recent.length < 4 && type !== 'transfer' ? 'all' : catTab;
+    const drillNode = drill && data.tree.byId.get(drill)?.kind === kind ? data.tree.byId.get(drill) : null;
+    const inChain = (n) => chain.some((c) => c.id === n.id);
+    const pick = (id) => { setCategoryId(id); if (alwaysExc(id)) setIsException(true); setError(''); };
+    const catBtn = (n, { label = n.name, onTap, sel, more = false } = {}) => (
+      <button key={`${n.id}-${label}`} type="button" className="pe-cat" aria-pressed={!!sel} onClick={onTap}>
+        <Cute name={categoryIcon(data.tree, n.id)} size={50} />
+        <span>{label}{more && <i aria-label="有子分類"> ›</i>}</span>
+      </button>
+    );
+    const tabs = type === 'transfer'
+      ? [['recent', '轉帳', 'swap'], ...(canTemplate ? [['tpl', '範本', 'bolt']] : [])]
+      : [...(recent.length >= 4 ? [['recent', '常用', 'sparkle']] : []), ['all', '全部', 'list'], ...(canTemplate ? [['tpl', '範本', 'bolt']] : []), ['set', '設定', 'gear']];
+    const TYPES = [['expense', '支出', 'user'], ['income', '收入', 'moneybag'], ['transfer', '轉帳', 'card']];
+    const ROWS = [['×', '7', '8', '9'], ['÷', '4', '5', '6'], ['-', '1', '2', '3'], ['+', '.', '0', '⌫']];
+    const TARGET = { mine: '自己的部分', fee: '手續費', to_amount: '對方收到的金額', twd: '台幣金額' };
+    const shownAmount = hasOperator(ex.amount) ? ex.amount.replace(/-/g, '−') : fmt(amount ?? 0, foreignPay ?? currency, { exact: true });
+    return (
+      <Sheet title={title} onClose={() => onClose(false)} full bare className="pe-sheet">
+        <div className="pe-head">
+          <button type="button" className="pe-x" aria-label="取消" onClick={() => onClose(false)}><Icon name="x" /></button>
+          {TYPES.map(([v, l, ic]) => (
+            <button key={v} type="button" className="pe-type" aria-pressed={type === v} aria-label={l}
+              onClick={() => { setTab(v); changeType(v); setDrill(null); if (v === 'transfer' || catTab === 'set') setCatTab('recent'); }}>
+              <Cute name={ic} size={34} />{type === v && <span>{l}</span>}
+            </button>
+          ))}
+          <button type="button" className="pe-x ok" aria-label="儲存" onClick={() => save()} disabled={busy}><Icon name="check" /></button>
+        </div>
+        {title !== '記一筆' && <div className="pe-title">{title}</div>}
+
+        <div className="pe-scroll">
+          <div className="pe-tabs" role="tablist">
+            {tabs.map(([v, l, ic]) => (
+              <button key={v} type="button" role="tab" aria-selected={ctab === v}
+                onClick={() => { if (v === 'set') { onClose(false); go('categories'); return; } setCatTab(v); if (v !== 'all') setDrill(null); }}>
+                <Cute name={ic} size={24} />{l}
+              </button>
+            ))}
+          </div>
+
+          {ctab === 'tpl' ? templateList : type !== 'transfer' ? (
+            ctab === 'recent' ? (
+              <>
+                <p className="pe-hint"><Cute name="sparkle" size={20} />照你最常記的分類排</p>
+                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}</div>
+              </>
+            ) : (
+              <>
+                {drillNode && (
+                  <div className="pe-crumb">
+                    <button type="button" onClick={() => setDrill(drillNode.parent_id ?? null)}><Icon name="back" />{drillNode.parent_id ? data.tree.byId.get(drillNode.parent_id)?.name : '全部'}</button>
+                    <b>{drillNode.name}</b>
+                  </div>
+                )}
+                <div className="pe-grid">
+                  {drillNode && catBtn(drillNode, { label: `整個${drillNode.name}`, onTap: () => pick(drillNode.id), sel: categoryId === drillNode.id })}
+                  {(drillNode ? drillNode.children.filter(live) : roots).map((n) => catBtn(n, {
+                    onTap: () => { if (hasKids(n)) { setDrill(n.id); setCatTab('all'); } else pick(n.id); },
+                    sel: inChain(n), more: hasKids(n),
+                  }))}
+                </div>
+              </>
+            )
+          ) : (
+            <>
+              <div className="pe-xfer">
+                <div className="pe-xacc">
+                  <Cute name={accountIcon(acc)} size={64} />
+                  <b>{acc?.name ?? '轉出帳戶'}</b>
+                  <span className="num expense">-{fmt(amount ?? 0, currency, { exact: true })}</span>
+                  <AccountSelect className="overlay-select" value={accountId} onChange={(v) => { setAccountId(v); setManual((m) => ({ ...m, fx: false })); }} />
+                </div>
+                <button type="button" className="pe-swap" onClick={swapAccounts} disabled={!toAccountId} aria-label="交換轉出和轉入帳戶"><Icon name="swap" /></button>
+                <div className="pe-xacc">
+                  <Cute name={toAcc ? accountIcon(toAcc) : 'swap'} size={64} />
+                  <b>{toAcc?.name ?? '請選擇帳戶'}</b>
+                  {toAcc && <span className="num income">+{fmt(toAmountShown ?? 0, toCurrency, { exact: true })}</span>}
+                  <AccountSelect className="overlay-select" value={toAccountId} placeholder="選擇轉入帳戶" filter={(a) => a.id !== accountId} onChange={(v) => { setToAccountId(v); setManual((m) => ({ ...m, toFx: false, toAmount: false })); }} />
+                </div>
+              </div>
+              {crossCurrency && (
+                <button type="button" className={`fxline ${active === 'to_amount' ? 'active' : ''}`} onClick={() => setActive('to_amount')} aria-label="轉入金額">
+                  <span className="grow">對方收到（{toCurrency}）</span><b className="num">{fmt(toAmountShown ?? 0, toCurrency, { exact: true })}</b><Icon name="chev" className="chev" />
+                </button>
+              )}
+              <div className="efield">
+                <span className="elabel">額外支出（手續費）</span>
+                <MiniAmount label="手續費" expr={ex.fee} active={active === 'fee'} onFocus={() => setActive('fee')} currency={currency} placeholder="沒有就不用填" />
+              </div>
+            </>
+          )}
+
+          {ctab !== 'tpl' && type !== 'transfer' && leaf && <div className="pe-sel">已選：{data.tree.path(leaf.id)}{isException && <span className="badge">例外</span>}</div>}
+          {fxBlock}
+          {splitBlock}
+          {ctab !== 'tpl' && (
+            <>
+              <button type="button" className="adv-toggle" aria-expanded={showAdvanced} onClick={() => setAdvanced(!showAdvanced)}>
+                <span>更多設定</span><Icon name="chev" className={`chev ${showAdvanced ? 'up' : 'down'}`} />
+              </button>
+              {showAdvanced && <div className="formlist" ref={advRef}>{advRows}</div>}
+            </>
+          )}
+          {currency !== 'TWD' && !cost && autoRate && !manual.fx && autoRate.date !== date && (
+            <p className="small muted">無當日匯率，採用 {autoRate.date} 匯率。</p>
+          )}
+        </div>
+
+        <div className={`pe-pad ${padOpen ? '' : 'closed'}`}>
+          <button type="button" className="pe-handle" aria-label={padOpen ? '收起計算機' : '打開計算機'} aria-expanded={padOpen} onClick={() => setPadOpen(!padOpen)}><Icon name={padOpen ? 'down' : 'up'} /></button>
+          {error && <div className="pe-err" role="alert">{error}</div>}
+          <div className="pe-row">
+            {type !== 'transfer' ? (
+              <label className="pe-key soft pe-accbtn" aria-label={`帳戶：${acc?.name ?? '未選'}`}>
+                <Cute name={accountIcon(acc)} size={40} />
+                <AccountSelect className="overlay-select" value={accountId} onChange={(v) => { setAccountId(v); setManual((m) => ({ ...m, fx: false })); }} />
+              </label>
+            ) : <span />}
+            <div className="pe-display">
+              <input className="pe-note" placeholder="寫點…" aria-label="備註" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+              <span className="pe-acc">{acc?.name ?? ''}({foreignPay ?? currency})</span>
+              <button type="button" className={`pe-amt num ${active && active !== 'amount' ? '' : 'on'}`} onClick={() => setActive('amount')} aria-label={split ? '總額' : '金額'}>{shownAmount}</button>
+              {currency === 'TWD' && type !== 'transfer' ? (
+                <label className={`pe-cur ${foreignPay ? 'on' : ''}`} aria-label="幣別">
+                  {foreignPay ?? '$'}
+                  <select aria-label="幣別" value={foreignPay ?? 'TWD'} onChange={(e) => { setPayCur(e.target.value === 'TWD' ? null : e.target.value); setManual((m) => ({ ...m, twd: false })); }}>
+                    {Object.entries(CUR_NAMES).map(([c, n]) => <option key={c} value={c}>{n} {c}</option>)}
+                  </select>
+                </label>
+              ) : <span className="pe-cur static">{currency}</span>}
+            </div>
+          </div>
+          {active && active !== 'amount' && <div className="pe-target">正在輸入：{TARGET[active]}　<button type="button" className="link" onClick={() => setActive('amount')}>改回金額</button></div>}
+          <div className="pe-row4">
+            {type !== 'transfer'
+              ? <button type="button" className="pe-key soft" aria-pressed={isException} onClick={() => setIsException(!isException)} aria-label="例外（不規律的大額支出）"><Cute name="face" size={34} /><small>例外</small></button>
+              : <span />}
+            <label className="pe-key soft pe-date">
+              <span className="num">{date === todayStr() ? 'TODAY' : `${mo}/${d}`}</span>
+              <input type="datetime-local" aria-label="日期時間" value={when} onChange={(e) => e.target.value && setWhen(e.target.value)} />
+            </label>
+            {original
+              ? <button type="button" className="pe-key soft" onClick={remove} disabled={busy} aria-label="刪除"><Icon name="trash" /></button>
+              : canRepeat
+                ? <button type="button" className="pe-key soft" onClick={() => save(true)} disabled={busy} aria-label="存好再記一筆"><span className="pe-plus">＋</span></button>
+                : <span />}
+            <button type="button" className="pe-key soft" onClick={() => save()} disabled={busy} aria-label="儲存"><span className="pe-check"><Icon name="check" /></span></button>
+          </div>
+          {padOpen && (
+            <div className="pe-keys">
+              {ROWS.flat().map((k) => (
+                <button key={k} type="button" className={`pe-key ${/^[\d.]$/.test(k) ? '' : 'soft'}`} onClick={() => onKey(k)} aria-label={ARIA[k] ?? (k === '.' ? '小數點' : k)}>
+                  {k === '⌫' ? <span className="pe-del"><Icon name="x" /></span> : k === '-' ? '−' : k}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet title={title} onClose={() => onClose(false)} onSave={() => save()} saving={busy} full>
       <div className="etabs" role="tablist">
@@ -318,15 +588,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       </div>
 
       {tab === 'templates' ? (
-        <div className="list">
-          {data.templates.length ? data.templates.map((t) => (
-            <button key={t.id} type="button" className="item" onClick={() => applyTemplate(t)}>
-              {t.type === 'transfer' ? <Tile name="swap" tone="plain" round size={38} /> : <Tile name={categoryIcon(data.tree, t.category_id)} tone={t.type === 'income' ? 'income' : ''} round size={38} />}
-              <div className="main"><div className="title">{t.name}</div><div className="sub">{t.type === 'transfer' ? `${accById.get(t.account_id)?.name ?? ''} → ${accById.get(t.to_account_id)?.name ?? ''}` : t.category_id ? data.tree.path(t.category_id) : ''}</div></div>
-              {t.amount != null && t.amount !== '' && <span className="num">{fmt(t.amount)}</span>}
-            </button>
-          )) : <div className="empty">還沒有範本</div>}
-        </div>
+        templateList
       ) : (
         <>
           {type !== 'transfer' ? (
@@ -354,18 +616,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
                 ) : <span className="curchip static">{CUR_NAMES[currency] ?? currency} {currency}</span>}
               </div>
             </div>
-            {foreignPay && (
-              <button type="button" className={`fxline ${active === 'twd' ? 'active' : ''}`} onClick={() => { setEx((e) => ({ ...e, twd: '' })); setActive('twd'); }} aria-label="台幣金額（帳單出來可以改）">
-                <span className="grow">
-                  {manual.twd ? '台幣（自己填的）' : `匯率 ${payRate ? Math.round(payRate * 10000) / 10000 : '—'}${feePct ? `＋海外手續費 ${feePct}%` : ''}`}
-                </span>
-                <b className="num">{active === 'twd' && ex.twd ? fmt(evaluate(ex.twd) ?? 0) : twdAmount != null ? `≈ ${fmt(twdAmount)}` : '—'}</b>
-                <Icon name="chev" className="chev" />
-              </button>
-            )}
-            {currency !== 'TWD' && type === 'expense' && cost && !manual.fx && amount > 0 && (
-              <div className="fxline static"><span className="grow">用換匯成本 1 {currency} ＝ {Math.round(cost * 10000) / 10000} 元</span><b className="num">≈ {fmt(amount * cost)}</b></div>
-            )}
+            {fxBlock}
             </>
           ) : (
             <div className="xfer">
@@ -391,16 +642,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             </div>
           )}
 
-          {split && (
-            <div className="formlist">
-              <div className="frow"><span className="lbl">自己的部分</span><div className="ctrl"><MiniAmount label="自己的部分" expr={ex.mine} active={active === 'mine'} onFocus={() => setActive('mine')} currency={foreignPay ?? currency} placeholder="沒吃就填 0" /></div></div>
-              {whoRow}
-              <div className="frow small muted" style={{ minHeight: 40 }}>
-                支出 {fmt(evaluate(ex.mine) ?? 0, foreignPay ?? currency)}，{fmt(Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0)), foreignPay ?? currency)} 記到「朋友欠我」
-              </div>
-            </div>
-          )}
-          {friendsXfer && <div className="formlist">{whoRow}</div>}
+          {splitBlock}
 
           <div className="datebar">
             <button type="button" aria-label="前一天" onClick={() => shiftDay(-1)}><Icon name="back" /></button>
@@ -438,44 +680,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           </button>
           {showAdvanced && (
             <div className="formlist" ref={advRef}>
-              {type === 'expense' && !original && !initial.pending_item_id && (
-                <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); }} /></div>
-              )}
-              {type !== 'transfer' && (
-                <div className="frow">
-                  <label htmlFor="spread">平攤</label>
-                  <div className="ctrl">
-                    <select id="spread" value={spread} onChange={(e) => setSpread(e.target.value)} onFocus={() => setActive(null)}>
-                      <option value="">不平攤</option>
-                      {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24, 36].map((n) => <option key={n} value={n}>{n} 個月</option>)}
-                    </select>
-                  </div>
-                </div>
-              )}
-              {type !== 'transfer' && Number(spread) >= 2 && (evaluate(ex.amount) ?? 0) > 0 && (
-                <p className="small muted" style={{ margin: '0 4px' }}>帳戶照樣扣一筆；報表、預算從這個月起每月算 {fmt(((split ? evaluate(ex.mine) : evaluate(ex.amount)) ?? 0) / Number(spread))}</p>
-              )}
-              {currency !== 'TWD' && (
-                <div className="frow">
-                  <label htmlFor="fx">{currency} 匯率</label>
-                  <div className="ctrl"><input id="fx" inputMode="decimal" value={fxRate} placeholder="請輸入" onFocus={() => setActive(null)} onChange={(e) => { setFxRate(e.target.value); setManual((m) => ({ ...m, fx: true })); }} /></div>
-                </div>
-              )}
-              {type === 'transfer' && toCurrency !== 'TWD' && toCurrency !== currency && (
-                <div className="frow">
-                  <label htmlFor="tofx">{toCurrency} 匯率</label>
-                  <div className="ctrl"><input id="tofx" inputMode="decimal" value={toFxRate} placeholder="請輸入" onFocus={() => setActive(null)} onChange={(e) => { setToFxRate(e.target.value); setManual((m) => ({ ...m, toFx: true })); }} /></div>
-                </div>
-              )}
-              {canTemplate && (
-                <div className="frow">
-                  <span className="lbl">存成範本</span>
-                  <div className="ctrl" style={{ gap: 8 }}>
-                    <input placeholder="範本名稱" value={tplName ?? ''} onFocus={() => setActive(null)} onChange={(e) => setTplName(e.target.value)} />
-                    <button type="button" className="btn" style={{ minHeight: 36 }} onClick={saveAsTemplate} disabled={busy}>存</button>
-                  </div>
-                </div>
-              )}
+              {advRows}
             </div>
           )}
 

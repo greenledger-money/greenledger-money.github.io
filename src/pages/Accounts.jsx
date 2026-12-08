@@ -65,7 +65,7 @@ export function AccountSheet({ original, onClose }) {
   );
 }
 
-function GoalsStrip() {
+export function GoalsStrip() {
   const goals = useGoals().filter(({ p }) => !p.done);
   if (!goals.length) return null;
   return (

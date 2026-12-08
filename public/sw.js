@@ -40,5 +40,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.hostname.endsWith('.supabase.co')) return; // API 不快取
   if (req.mode === 'navigate' || url.pathname.endsWith('/config.js')) { e.respondWith(networkFirst(req)); return; }
-  if (url.origin === self.location.origin || url.hostname === 'cdn.jsdelivr.net') e.respondWith(cacheFirst(req));
+  // 粉紅主題的字型也快取，沒網路時字一樣
+  if (url.origin === self.location.origin || url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') e.respondWith(cacheFirst(req));
 });

@@ -213,7 +213,7 @@ export function Settings() {
       )}
       <Section title="外觀">
         <div className="card form">
-          <Seg label="外觀" value={s.theme} onChange={(v) => upd({ theme: v })} options={[{ value: 'system', label: '跟著手機' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }]} />
+          <Seg label="外觀" value={s.theme} onChange={(v) => upd({ theme: v })} options={[{ value: 'system', label: '跟著手機' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }, { value: 'pink', label: '粉紅' }]} />
         </div>
       </Section>
       <Section title="記帳">

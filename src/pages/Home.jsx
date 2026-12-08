@@ -86,11 +86,11 @@ export function PendingList() {
   );
 }
 
-function TemplateBar() {
+/** 範本：排好順序的清單＋按下去要做什麼（一鍵直接記，或帶入表單） */
+export function useTemplates() {
   const { data, actions } = useLedger();
   const { openEntry, confirm } = useUI();
   const [run, busy] = useAction();
-  if (!data.templates.length) return null;
   const sorted = [...data.templates].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'zh-Hant'));
   async function use(t) {
     if (t.mode === 'instant') {
@@ -100,6 +100,12 @@ function TemplateBar() {
       openEntry({ initial: { type: t.type, amount: t.amount, account_id: t.account_id, to_account_id: t.to_account_id, category_id: t.category_id, note: t.note, is_exception: t.is_exception, source: 'template' } });
     }
   }
+  return { sorted, use, busy };
+}
+
+function TemplateBar() {
+  const { sorted, use, busy } = useTemplates();
+  if (!sorted.length) return null;
   return (
     <Section title="範本" action={<button className="link" onClick={() => go('templates')}>管理</button>}>
       <div className="chips">
@@ -138,6 +144,34 @@ export function WorthCard({ big = false }) {
   );
 }
 
+/** 首頁提醒：訂閱快到期、備份有問題 */
+export function HomeNotices() {
+  const { data } = useLedger();
+  const today = todayStr();
+  const backup = useBackupHealth();
+  // 備份提醒按叉叉關掉：同一個提醒 7 天內不再出現；換成別的問題就馬上再顯示
+  const [hidden, setHidden] = useState(() => remember.get('backupDismissed'));
+  const showBackup = backup?.warning && !(hidden?.text === backup.warning && Date.now() - hidden.at < 7 * 86400e3);
+  const dismissBackup = () => { const v = { text: backup.warning, at: Date.now() }; remember.set('backupDismissed', v); setHidden(v); };
+  return (
+    <>
+      {expiringSoon(data.subscriptions, today).map((s) => (
+        <button key={s.id} type="button" className="notice warn row-flex" style={{ width: '100%', textAlign: 'left', font: 'inherit', border: 0, cursor: 'pointer' }} onClick={() => go('subscriptions')}>
+          <span className="grow">{s.name} {s.end_date === today ? '今天' : dayLabel(s.end_date)}到期，要續訂嗎？</span><Icon name="chev" className="chev" />
+        </button>
+      ))}
+      {showBackup && (
+        <div className="notice warn row-flex" style={{ padding: 0, gap: 0 }}>
+          <button type="button" className="row-flex grow" style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', font: 'inherit', cursor: 'pointer', padding: '10px 4px 10px 14px', gap: 6 }} onClick={() => go('settings')}>
+            <span className="grow">備份提醒：{backup.warning}</span><Icon name="chev" className="chev" />
+          </button>
+          <button type="button" className="iconbtn" aria-label="關閉備份提醒" onClick={dismissBackup} style={{ color: 'inherit', flex: 'none' }}><Icon name="x" /></button>
+        </div>
+      )}
+    </>
+  );
+}
+
 const WD = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
 /** 這天所在那一週（週一開始）的 7 天 */
 function weekOf(day) {
@@ -172,11 +206,6 @@ export default function Home() {
   const shiftWeek = (n) => setDay(addDays(day, 7 * n));
   const [y, m] = month.split('-').map(Number);
 
-  const backup = useBackupHealth();
-  // 備份提醒按叉叉關掉：同一個提醒 7 天內不再出現；換成別的問題就馬上再顯示
-  const [hidden, setHidden] = useState(() => remember.get('backupDismissed'));
-  const showBackup = backup?.warning && !(hidden?.text === backup.warning && Date.now() - hidden.at < 7 * 86400e3);
-  const dismissBackup = () => { const v = { text: backup.warning, at: Date.now() }; remember.set('backupDismissed', v); setHidden(v); };
   const add = () => openEntry(day === today ? {} : { initial: { type: 'expense', occurred_at: new Date(`${day}T12:00:00`).toISOString() } });
 
   return (
@@ -187,19 +216,7 @@ export default function Home() {
       </label>
       <button className="iconbtn" aria-label="設定" onClick={() => go('settings')}><Icon name="gear" /></button>
     </>}>
-      {expiringSoon(data.subscriptions, today).map((s) => (
-        <button key={s.id} type="button" className="notice warn row-flex" style={{ width: '100%', textAlign: 'left', font: 'inherit', border: 0, cursor: 'pointer' }} onClick={() => go('subscriptions')}>
-          <span className="grow">{s.name} {s.end_date === today ? '今天' : dayLabel(s.end_date)}到期，要續訂嗎？</span><Icon name="chev" className="chev" />
-        </button>
-      ))}
-      {showBackup && (
-        <div className="notice warn row-flex" style={{ padding: 0, gap: 0 }}>
-          <button type="button" className="row-flex grow" style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', font: 'inherit', cursor: 'pointer', padding: '10px 4px 10px 14px', gap: 6 }} onClick={() => go('settings')}>
-            <span className="grow">備份提醒：{backup.warning}</span><Icon name="chev" className="chev" />
-          </button>
-          <button type="button" className="iconbtn" aria-label="關閉備份提醒" onClick={dismissBackup} style={{ color: 'inherit', flex: 'none' }}><Icon name="x" /></button>
-        </div>
-      )}
+      <HomeNotices />
       {homeShowWorth && <WorthCard />}
       <div className="card" style={{ padding: '10px 8px 14px', display: 'grid', gap: 12 }}
         onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
