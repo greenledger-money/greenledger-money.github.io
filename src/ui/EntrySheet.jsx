@@ -409,16 +409,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     const live = (n) => !n.archived || n.id === categoryId;
     const hasKids = (n) => n.children.some(live);
     const roots = (data.tree.roots[kind] ?? []).filter(live);
-    // 常用：最近 300 筆裡記最多次的分類
-    const cnt = new Map();
-    let seen = 0;
-    for (const t of data.transactions) {
-      if (t.type !== kind || !t.category_id) continue;
-      if (++seen > 300) break;
-      cnt.set(t.category_id, (cnt.get(t.category_id) ?? 0) + 1);
-    }
-    const recent = [...cnt].sort((a, b) => b[1] - a[1]).map(([id]) => data.tree.byId.get(id)).filter((n) => n && !n.archived && n.kind === kind).slice(0, 12);
-    const ctab = catTab === 'recent' && recent.length < 4 && type !== 'transfer' ? 'all' : catTab;
+    const ctab = catTab === 'recent' && type !== 'transfer' ? 'all' : catTab; // 'recent' 是轉帳的主畫面
     const drillNode = drill && data.tree.byId.get(drill)?.kind === kind ? data.tree.byId.get(drill) : null;
     const inChain = (n) => chain.some((c) => c.id === n.id);
     const pick = (id) => { setCategoryId(id); if (alwaysExc(id)) setIsException(true); setError(''); };
@@ -447,7 +438,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     );
     const tabs = type === 'transfer'
       ? [['recent', '轉帳', 'swap'], ...(canTemplate ? [['tpl', '範本', 'bolt']] : [])]
-      : [...(recent.length >= 4 ? [['recent', '常用', 'sparkle']] : []), ['all', '全部', 'list'], ...(canTemplate ? [['tpl', '範本', 'bolt']] : []), ['set', '設定', 'gear']];
+      : [['all', '全部', 'list'], ...(canTemplate ? [['tpl', '範本', 'bolt']] : []), ['set', '設定', 'gear']];
     const TYPES = [['expense', '支出', 'user'], ['income', '收入', 'moneybag'], ['transfer', '轉帳', 'card']];
     const ROWS = [['×', '7', '8', '9'], ['÷', '4', '5', '6'], ['-', '1', '2', '3'], ['+', '.', '0', '⌫']];
     const TARGET = { mine: '自己的部分', fee: '手續費', to_amount: '對方收到的金額', twd: '台幣金額' };
@@ -477,12 +468,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           </div>
 
           {ctab === 'tpl' ? templateList : type !== 'transfer' ? (
-            ctab === 'recent' ? (
-              <>
-                <p className="pe-hint"><Cute name="sparkle" />照你最常記的分類排</p>
-                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}{addBtn(null)}</div>
-              </>
-            ) : (
+            (
               <>
                 {drillNode && (
                   <div className="pe-crumb">
