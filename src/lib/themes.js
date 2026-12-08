@@ -12,9 +12,9 @@ export const CLASSIC_COLORS = [
 
 export const GIRLY_COLORS = [
   { key: 'peach', label: '桃紅', swatch: '#f0609a' },
-  { key: 'mint', label: '薄荷綠', swatch: '#3fbf9b' },
+  { key: 'mint', label: '薄荷綠', swatch: '#a8d7c5' },
   { key: 'sky', label: '天空藍', swatch: '#3fa9e8' },
-  { key: 'baby', label: '寶寶藍', swatch: '#8fb4ee' },
+  { key: 'baby', label: '寶寶藍', swatch: '#a2cffe' },
   { key: 'chick', label: '小雞黃', swatch: '#f7cf3e' },
 ];
 

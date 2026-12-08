@@ -697,9 +697,9 @@ button.card.goal { display: grid; gap: 8px; width: 100%; border: 0; text-align: 
 [data-theme=pink] .section > h2 { font-size: 13px; }
 
 /* 少女風的顏色（桃紅是預設，寫在上面） */
-:root[data-theme=pink][data-accent=mint] { --pk: #3fbf9b; --pk-text: #1f9c79; --pk-on: #fff; --pk-soft: #e1f6ef; --pk-key: #c9ecdf; --pk-tint: #effaf6; --pk-head: #d5f2e7; }
+:root[data-theme=pink][data-accent=mint] { --pk: #a8d7c5; --pk-text: #3a9478; --pk-on: #2c5e4d; --pk-soft: #e6f4ee; --pk-key: #d3ebe1; --pk-tint: #f3faf7; --pk-head: #dcefe7; }
 :root[data-theme=pink][data-accent=sky] { --pk: #3fa9e8; --pk-text: #1d87c8; --pk-on: #fff; --pk-soft: #e2f2fc; --pk-key: #cde6f7; --pk-tint: #f0f8fd; --pk-head: #d6ecfa; }
-:root[data-theme=pink][data-accent=baby] { --pk: #8fb4ee; --pk-text: #5b8bd6; --pk-on: #fff; --pk-soft: #e9f0fc; --pk-key: #d8e4f8; --pk-tint: #f3f7fe; --pk-head: #e0e9fa; }
+:root[data-theme=pink][data-accent=baby] { --pk: #a2cffe; --pk-text: #3d82cc; --pk-on: #284d78; --pk-soft: #e7f2ff; --pk-key: #d2e7fe; --pk-tint: #f3f9ff; --pk-head: #dcedff; }
 :root[data-theme=pink][data-accent=chick] { --pk: #f7cf3e; --pk-text: #b38600; --pk-on: #5a4400; --pk-soft: #fdf5d6; --pk-key: #f9e7a6; --pk-tint: #fefaeb; --pk-head: #fcefc0; }
 
 /* 設定 › 外觀的色塊 */
