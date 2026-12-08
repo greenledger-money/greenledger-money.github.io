@@ -617,6 +617,8 @@ button.card.goal { display: grid; gap: 8px; width: 100%; border: 0; text-align: 
 .pe-cat .tile.cute { width: 32px; height: 32px; }
 .pe-cat span { font-size: 12px; font-weight: 700; letter-spacing: .06em; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 .pe-cat span i { font-style: normal; color: var(--muted); }
+.pe-cat.add { color: var(--muted); }
+.pe-cat .pe-addicon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1.5px dashed #c9bfcc; color: var(--pk); font-size: 20px; line-height: 1; }
 .pe-cat[aria-pressed=true] { border-color: var(--pk); background: var(--pk-soft); color: var(--pk); }
 .pe-crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .pe-crumb button { display: flex; align-items: center; gap: 2px; border: 0; background: var(--pk-soft); color: var(--pk); border-radius: 999px; padding: 4px 12px 4px 6px; font-size: 12px; }

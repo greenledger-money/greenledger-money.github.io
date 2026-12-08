@@ -6,7 +6,7 @@ import { AccountSelect, CategoryPicker } from './pickers.jsx';
 import { evaluate, hasOperator, press } from '../lib/calc.js';
 import { fmt, round2 } from '../lib/money.js';
 import { addDays, fromInputDateTime, toInputDateTime, todayStr } from '../lib/dates.js';
-import { exceptionSource } from '../lib/categories.js';
+import { exceptionSource, validateCategory } from '../lib/categories.js';
 import { costRate, foreignFeeOf, foreignToTwd } from '../lib/ledger.js';
 
 const CUR_NAMES = { TWD: '台幣', JPY: '日圓', USD: '美元', KRW: '韓元', EUR: '歐元', THB: '泰銖', HKD: '港幣', CNY: '人民幣', SGD: '新幣', GBP: '英鎊', AUD: '澳幣', CAD: '加幣', CHF: '瑞郎', NZD: '紐幣' };
@@ -51,7 +51,7 @@ function MiniAmount({ label, expr, active, onFocus, currency, placeholder = '0' 
 
 export default function EntrySheet({ original, initial = {}, onClose }) {
   const { data, actions } = useLedger();
-  const { confirm, toast, openEntry } = useUI();
+  const { confirm, toast, openEntry, prompt } = useUI();
   const [run, busy] = useAction();
   const { accById, settings } = data;
   const feeChild = original ? data.transactions.find((t) => t.parent_id === original.id) : null;
@@ -124,7 +124,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const changeType = (t) => {
     setType(t); setError('');
     if (t !== 'transfer' && data.tree.byId.get(categoryId)?.kind !== t) setCategoryId(lastCat(t));
-    if (t !== 'expense') setSplit(false);
+    if (t !== 'expense') { setSplit(false); setActive((a) => (a === 'mine' ? null : a)); }
   };
 
   // 外幣：自動帶當天匯率（當天沒有就用最近一天），可以手動改
@@ -337,7 +337,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const advRows = (
     <>
       {type === 'expense' && !original && !initial.pending_item_id && (
-        <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); }} /></div>
+        <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); else setActive((a) => (a === 'mine' ? null : a)); }} /></div>
       )}
       {type !== 'transfer' && (
         <div className="frow">
@@ -420,6 +420,23 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     const drillNode = drill && data.tree.byId.get(drill)?.kind === kind ? data.tree.byId.get(drill) : null;
     const inChain = (n) => chain.some((c) => c.id === n.id);
     const pick = (id) => { setCategoryId(id); if (alwaysExc(id)) setIsException(true); setError(''); };
+    // 在格子裡直接新增分類（全部：加在目前這一層；常用：加成主分類），新增完自動選它
+    const addCategory = async (parentId) => {
+      const parent = parentId ? data.tree.byId.get(parentId) : null;
+      const name = await prompt(parent ? `在「${parent.name}」底下新增分類` : `新增${kind === 'income' ? '收入' : '支出'}分類`, { ok: '新增', placeholder: '分類名稱' });
+      if (name == null) return;
+      const draft = { name: name.trim(), kind, parent_id: parentId ?? null };
+      const e = validateCategory(data.tree, draft);
+      if (e) { toast(e); return; }
+      const saved = await run(() => actions.saveCategory(draft), '已新增分類');
+      if (saved?.id) pick(saved.id);
+    };
+    const addBtn = (parentId) => (
+      <button key="add" type="button" className="pe-cat add" onClick={() => addCategory(parentId)}>
+        <span className="pe-addicon" aria-hidden="true">＋</span>
+        <span>新增分類</span>
+      </button>
+    );
     const catBtn = (n, { label = n.name, onTap, sel, more = false } = {}) => (
       <button key={`${n.id}-${label}`} type="button" className="pe-cat" aria-pressed={!!sel} onClick={onTap}>
         <Cute name={categoryIcon(data.tree, n.id)} />
@@ -461,7 +478,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             ctab === 'recent' ? (
               <>
                 <p className="pe-hint"><Cute name="sparkle" />照你最常記的分類排</p>
-                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}</div>
+                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}{addBtn(null)}</div>
               </>
             ) : (
               <>
@@ -477,6 +494,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
                     onTap: () => { if (hasKids(n)) { setDrill(n.id); setCatTab('all'); } else pick(n.id); },
                     sel: inChain(n), more: hasKids(n),
                   }))}
+                  {(!drillNode || data.tree.depth(drillNode.id) < 3) && addBtn(drillNode?.id ?? null)}
                 </div>
               </>
             )
