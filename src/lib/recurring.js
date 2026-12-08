@@ -40,3 +40,14 @@ export function describe(rule) {
   const n = Number(rule.interval_count) || 1;
   return `每${n === 1 ? '' : ` ${n} `}${UNIT_LABEL[rule.interval_unit]}`;
 }
+
+/** 固定收支分帳：自己出多少（固定金額，或 N 人平分；不會超過總額） */
+export function splitMine(amount, split) {
+  const total = Number(amount) || 0;
+  if (!split) return total;
+  if (split.mode === 'equal') {
+    const n = Math.max(2, Math.round(Number(split.people) || 2));
+    return Math.round((total / n) * 100) / 100;
+  }
+  return Math.min(total, Math.max(0, Number(split.mine) || 0));
+}

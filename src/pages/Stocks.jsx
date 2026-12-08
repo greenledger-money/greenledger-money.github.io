@@ -1,10 +1,10 @@
 // 股票：持股（股數、成本、市值、報酬率）、資產配置、已實現損益（按年／月）、個股交易與股利紀錄
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Empty, Field, Icon, Item, Page, Section, Seg, Sheet, back, go, useAction, useUI } from '../ui/kit.jsx';
 import { Donut } from '../ui/charts.jsx';
 import { AccountSelect } from '../ui/pickers.jsx';
-import { allocation, currencyOfMarket, priceFreshness, defaultSettleDate, estimateNhi, estimateTwFee, estimateTwTax, guessKind, marketOfAccount, tradeNetAmount } from '../lib/stocks.js';
+import { allocation, currencyOfMarket, dayChange, priceFreshness, defaultSettleDate, estimateNhi, estimateTwFee, estimateTwTax, guessKind, marketOfAccount, tradeNetAmount } from '../lib/stocks.js';
 import { fmt, pct, round2, shares as fmtShares } from '../lib/money.js';
 import { dayLabel, todayStr, updatedLabel } from '../lib/dates.js';
 
@@ -243,14 +243,66 @@ function PriceSheet({ market: m0 = 'TW', symbol: s0 = '', onClose }) {
 }
 
 // ---------------------------------------------------------------------
-export default function Stocks() {
+/** 即時看板：每檔現價、今日漲跌、市值、未實現損益 */
+function LiveBoard({ rows }) {
   const { data } = useLedger();
+  const pnlCls = usePnl();
+  const changes = rows.map((r) => dayChange(r, data.priceBook));
+  const totalMv = rows.reduce((s, r) => s + r.marketValueTwd, 0);
+  const totalCost = rows.reduce((s, r) => s + r.costTwd, 0);
+  const today = changes.reduce((s, c) => s + (c?.valueTwd ?? 0), 0);
+  const prevMv = totalMv - today;
+  const stamp = priceStamp(rows);
+  return (
+    <>
+      <div className="card hero">
+        <div>
+          <div className="label">總市值（台幣）</div>
+          <div className="big num">{fmt(totalMv)}</div>
+        </div>
+        <div className="stats">
+          <div><span className="label">今日</span><b className={`num ${pnlCls(today)}`}>{fmt(today, 'TWD', { sign: true })}</b><span className={`small num ${pnlCls(today)}`}>{prevMv > 0 ? pct(today / prevMv) : '—'}</span></div>
+          <div><span className="label">未實現</span><b className={`num ${pnlCls(totalMv - totalCost)}`}>{fmt(totalMv - totalCost, 'TWD', { sign: true })}</b><span className={`small num ${pnlCls(totalMv - totalCost)}`}>{totalCost ? pct((totalMv - totalCost) / totalCost) : '—'}</span></div>
+          <div><span className="label">成本</span><b className="num">{fmt(totalCost)}</b></div>
+        </div>
+      </div>
+      {rows.length > 0 && (
+        <div className="list">
+          {rows.map((r, i) => {
+            const c = changes[i];
+            return (
+              <button key={r.key} type="button" className="item" onClick={() => go('stock', r.key)} style={{ alignItems: 'flex-start' }}>
+                <div className="main">
+                  <div className="title" style={{ fontWeight: 600 }}>{r.name || data.priceBook.name(r.market, r.symbol) || r.symbol}</div>
+                  <div className="sub">{r.symbol} · {fmtShares(r.shares)} 股</div>
+                  <div className="sub"><span className="num">{fmt(r.price, r.currency, { exact: true })}</span>{c && <span className={`num ${pnlCls(c.change)}`}>　{c.change > 0 ? '▲' : c.change < 0 ? '▼' : ''}{fmt(Math.abs(c.change), r.currency, { exact: true })}（{pct(c.pct)}）</span>}</div>
+                </div>
+                <div className="value">
+                  <span className="num" style={{ fontWeight: 600 }}>{fmt(r.marketValueTwd)}</span>
+                  <span className={`num ${pnlCls(r.unrealized)}`}>{fmt(r.marketValueTwd - r.costTwd, 'TWD', { sign: true })}</span>
+                  <span className={`num small ${pnlCls(r.unrealized)}`}>（{pct(r.returnPct)}）</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {stamp && <p className="small muted right" style={{ margin: 0 }}>{stamp}</p>}
+    </>
+  );
+}
+
+export default function Stocks() {
+  const { data, refreshPrices } = useLedger();
+  // 開著股票頁時每分鐘重讀股價
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'visible') refreshPrices?.().catch(() => {}); }, 60e3);
+    return () => clearInterval(t);
+  }, [refreshPrices]);
   const { openTrade } = useUI();
   const pnlCls = usePnl();
   const [sheet, setSheet] = useState(null);
   const rows = data.holdings;
-  const totalMv = rows.reduce((s, r) => s + r.marketValueTwd, 0);
-  const totalCost = rows.reduce((s, r) => s + r.costTwd, 0);
   const brokerages = data.accounts.filter((a) => a.type === 'brokerage');
   const alloc = allocation(rows);
   const divs = [...data.dividends].sort((a, b) => b.pay_date.localeCompare(a.pay_date)).slice(0, 6);
@@ -258,17 +310,7 @@ export default function Stocks() {
 
   return (
     <Page title="股票" onBack={() => back('more')}>
-      <div className="card hero">
-        <div>
-          <div className="label">總市值（台幣）</div>
-          <div className="big num">{fmt(totalMv)}</div>
-        </div>
-        <div className="stats">
-          <div><span className="label">未實現損益</span><b className={`num ${pnlCls(totalMv - totalCost)}`}>{fmt(totalMv - totalCost, 'TWD', { sign: true })}</b></div>
-          <div><span className="label">報酬率</span><b className={`num ${pnlCls(totalMv - totalCost)}`}>{totalCost ? pct((totalMv - totalCost) / totalCost) : '—'}</b></div>
-          <div><span className="label">成本</span><b className="num">{fmt(totalCost)}</b></div>
-        </div>
-      </div>
+      <LiveBoard rows={rows} />
       <div className="chips">
         <button className="chip" onClick={() => openTrade({ initial: { side: 'buy' } })}>＋ 買進／賣出</button>
         <button className="chip" onClick={() => openTrade({ initial: { side: 'opening' } })}>＋ 期初持股</button>

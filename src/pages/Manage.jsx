@@ -4,9 +4,10 @@ import { useLedger } from '../store.jsx';
 import { Empty, Field, Group, Icon, Item, MoveButtons, Money, Page, Section, Seg, Sheet, Toggle, back, go, useAction, useUI, Tile, categoryIcon, IconPicker } from '../ui/kit.jsx';
 import { AccountSelect, CategoryButton } from '../ui/pickers.jsx';
 import { exceptionSource, parentOptions, validateCategory } from '../lib/categories.js';
-import { describe, nextDate, UNIT_LABEL } from '../lib/recurring.js';
+import { describe, nextDate, splitMine, UNIT_LABEL } from '../lib/recurring.js';
 import { TXN_LABEL } from '../lib/ledger.js';
 import { dayLabel, todayStr } from '../lib/dates.js';
+import { fmt } from '../lib/money.js';
 
 export function More() {
   const { data, user } = useLedger();
@@ -19,6 +20,7 @@ export function More() {
     ['stocks', 'stock', '股票', `${data.holdings.length} 檔持股`],
     ['templates', 'bolt', '範本', `${data.templates.length} 個`],
     ['recurring', 'repeat', '固定收支', `${data.recurring_rules.filter((r) => r.active).length} 個進行中`],
+    ['subscriptions', 'calendar', '訂閱', data.subscriptions.length ? `${data.subscriptions.length} 個` : ''],
     ['categories', 'tag', '分類', ''],
     ['inbox', 'phone', 'iPhone 捷徑', 'Siri 記一筆'],
     ['import', 'upload', '從 CWMoney 匯入', ''],
@@ -120,6 +122,11 @@ export function Templates() {
 // ---------------------------------------------------------------------
 // 固定收支
 // ---------------------------------------------------------------------
+/** 表單裡的分帳設定 → 存進資料庫的格式 */
+const normSplit = (s) => (s ? (s.mode === 'equal'
+  ? { mode: 'equal', people: Math.max(2, Math.round(Number(s.people) || 2)), who: (s.who ?? '').trim() }
+  : { mode: 'fixed', mine: Number(s.mine) || 0, who: (s.who ?? '').trim() }) : null);
+
 function RecurringSheet({ original, onClose }) {
   const { data, actions } = useLedger();
   const { confirm } = useUI();
@@ -128,6 +135,7 @@ function RecurringSheet({ original, onClose }) {
     : { name: '', type: 'expense', account_id: null, to_account_id: null, category_id: null, amount: '', note: '', interval_unit: 'month', interval_count: 1, start_date: todayStr(), end_date: '', active: true });
   const [err, setErr] = useState('');
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v?.target ? v.target.value : v }));
+  const setSplitField = (k, v) => setF((x) => ({ ...x, split: { ...x.split, [k]: v } }));
   async function save() {
     if (!f.name.trim()) return setErr('請輸入名稱');
     if (!(Number(f.amount) >= 0) || f.amount === '') return setErr('請輸入金額');
@@ -135,7 +143,9 @@ function RecurringSheet({ original, onClose }) {
     if (f.type === 'transfer' ? !f.to_account_id || f.to_account_id === f.account_id : !f.category_id) return setErr(f.type === 'transfer' ? '請選不同的轉入帳戶' : '請選擇分類');
     if (!(Number(f.interval_count) >= 1)) return setErr('週期至少是 1');
     if (f.end_date && f.end_date < f.start_date) return setErr('結束日不能早於起始日');
-    if (await run(() => actions.saveRecurring(f, original), '已儲存')) onClose();
+    if (f.split && f.split.mode === 'fixed' && !(Number(f.split.mine) >= 0)) return setErr('請輸入自己出多少');
+    if (f.split && f.split.mode === 'equal' && !(Number(f.split.people) >= 2)) return setErr('平分至少 2 人');
+    if (await run(() => actions.saveRecurring({ ...f, split: f.type === 'expense' ? normSplit(f.split) : null }, original), '已儲存')) onClose();
   }
   async function remove() {
     if (!(await confirm(`刪除「${original.name}」？已經記好的帳不會被刪，還沒確認的待確認項目會一起刪除。`, { ok: '刪除', danger: true }))) return;
@@ -153,7 +163,23 @@ function RecurringSheet({ original, onClose }) {
             ? <div className="frow"><span className="lbl">轉入</span><div className="ctrl"><AccountSelect className="" value={f.to_account_id} onChange={set('to_account_id')} placeholder="選擇轉入帳戶" /></div></div>
             : <div className="frow"><span className="lbl">分類</span><div className="ctrl"><CategoryButton kind={f.type} value={f.category_id} onChange={set('category_id')} /></div></div>}
           <div className="frow"><label htmlFor="rnote">備註</label><div className="ctrl"><input id="rnote" value={f.note} onChange={set('note')} placeholder="選填" /></div></div>
+          {f.type === 'expense' && (
+            <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">別人的部分記到「朋友欠我」</span>
+              <Toggle label="分帳" checked={!!f.split} onChange={(v) => setF((x) => ({ ...x, split: v ? { mode: 'equal', people: 2, mine: '', who: '' } : null }))} /></div>
+          )}
         </div>
+        {f.type === 'expense' && f.split && (
+          <div className="form" style={{ gap: 10 }}>
+            <Seg value={f.split.mode} onChange={(m) => setSplitField('mode', m)} options={[{ value: 'equal', label: '幾人平分' }, { value: 'fixed', label: '我出固定金額' }]} />
+            <div className="grid2">
+              {f.split.mode === 'equal'
+                ? <Field label="人數（含自己）"><input className="input num" inputMode="numeric" value={f.split.people ?? ''} onChange={(e) => setSplitField('people', e.target.value)} /></Field>
+                : <Field label="我出"><input className="input num" inputMode="decimal" value={f.split.mine ?? ''} onChange={(e) => setSplitField('mine', e.target.value)} /></Field>}
+              <Field label="跟誰" hint="選填"><input className="input" value={f.split.who ?? ''} onChange={(e) => setSplitField('who', e.target.value)} placeholder="例如：小明" /></Field>
+            </div>
+            {Number(f.amount) > 0 && <p className="small muted" style={{ margin: 0 }}>每期支出 {fmt(splitMine(f.amount, normSplit(f.split)))}，{fmt(Number(f.amount) - splitMine(f.amount, normSplit(f.split)))} 記到「朋友欠我」</p>}
+          </div>
+        )}
         <Field label="週期">
           <div className="row-flex">
             <span>每</span>
@@ -187,7 +213,7 @@ export function Recurring() {
           const nd = nextDate(r);
           return (
             <Item key={r.id} onClick={() => setEdit(r)} title={<>{r.name}{!r.active && <span className="badge"> 暫停</span>}</>}
-              sub={`${describe(r)} · ${nd ? `下次 ${dayLabel(nd)}` : '已結束'} · ${acc?.name ?? ''}`}
+              sub={`${describe(r)}${r.split ? ` · 分帳${r.split.mode === 'equal' ? ` ${r.split.people} 人` : ''}` : ''} · ${nd ? `下次 ${dayLabel(nd)}` : '已結束'} · ${acc?.name ?? ''}`}
               value={<Money value={r.amount} currency={acc?.currency} tone={r.type === 'expense' ? 'expense' : r.type === 'income' ? 'income' : ''} />} />
           );
         }) : <Empty>還沒有固定收支</Empty>}

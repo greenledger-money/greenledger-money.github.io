@@ -12,10 +12,11 @@ const DEFAULTS = {
   categories: { parent_id: null, archived: false, sort_order: 0, system_key: null },
   transactions: {
     fx_rate: 1, to_account_id: null, to_amount: null, to_fx_rate: null, category_id: null, note: '',
-    is_exception: false, parent_id: null, group_id: null, source: 'manual', pending_item_id: null,
+    is_exception: false, parent_id: null, group_id: null, source: 'manual', pending_item_id: null, spread_months: null,
   },
   templates: { mode: 'fill', account_id: null, to_account_id: null, category_id: null, amount: null, note: '', is_exception: false, sort_order: 0 },
-  recurring_rules: { to_account_id: null, category_id: null, note: '', interval_count: 1, end_date: null, next_index: 0, active: true },
+  recurring_rules: { to_account_id: null, category_id: null, note: '', interval_count: 1, end_date: null, next_index: 0, active: true, split: null },
+  subscriptions: { period_months: 1, recurring_id: null, end_date: null, note: '' },
   pending_items: { recurring_id: null, occurrence_index: null, dedupe_key: null, payload: {}, status: 'pending', resolved_at: null },
   stock_trades: {
     name: '', kind: 'stock', settle_date: null, fee: 0, tax: 0, settlement_account_id: null, settle_amount: null,

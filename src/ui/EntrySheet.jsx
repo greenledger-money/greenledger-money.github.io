@@ -77,7 +77,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [ex, setEx] = useState({
     amount: original?.orig_currency ? String(Number(original.orig_amount)) : src.amount != null ? String(Number(src.amount)) : '',
     twd: original?.orig_currency ? String(Number(original.amount)) : '',
-    mine: '',
+    mine: src.split_mine != null ? String(src.split_mine) : '',
     fee: feeChild ? String(Number(feeChild.amount)) : '',
     to_amount: original?.to_amount != null ? String(Number(original.to_amount)) : '',
   });
@@ -90,7 +90,8 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [when, setWhen] = useState(toInputDateTime(src.occurred_at ?? new Date().toISOString()));
   const [note, setNote] = useState(src.note ?? '');
   const [isException, setIsException] = useState(!!src.is_exception || (!original && alwaysExc(initCat)));
-  const [split, setSplit] = useState(false);
+  const [split, setSplit] = useState(src.split_mine != null);
+  const [spread, setSpread] = useState(src.spread_months ? String(src.spread_months) : '');
   const [who, setWho] = useState(src.counterparty ?? '');
   const [fxRate, setFxRate] = useState(original ? String(Number(original.fx_rate)) : '');
   const [toFxRate, setToFxRate] = useState(original?.to_fx_rate ? String(Number(original.to_fx_rate)) : '');
@@ -190,6 +191,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       to_fx_rate: Number(toFxRate) || 1, fee: type === 'transfer' ? evaluate(ex.fee) ?? 0 : 0,
       pending_item_id: initial.pending_item_id, source: initial.source,
       counterparty: (split || friendsXfer) ? (who.trim() || null) : null,
+      spread_months: type !== 'transfer' && Number(spread) >= 2 ? Number(spread) : null,
     };
     if (foreignPay) Object.assign(form, { amount: twdAmount, fx_rate: 1, orig_currency: foreignPay, orig_amount: amount });
     if (split) {
@@ -271,7 +273,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const shiftDay = (n) => setWhen(`${addDays(date, n)}${when.slice(10)}`);
   const balanceOf = (a) => (a ? fmt(data.balances.get(a.id), a.currency, { exact: true }) : '');
   const canTemplate = !original && !initial.pending_item_id;
-  const showAdvanced = advanced || split || (tplName != null);
+  const showAdvanced = advanced || split || !!spread || (tplName != null);
   // 計算機開著時，進階設定會長在鍵盤底下被蓋住：打開時先把鍵盤收起來（等於按 OK）
   const toggleAdvanced = () => {
     const open = !showAdvanced;
@@ -438,6 +440,20 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             <div className="formlist" ref={advRef}>
               {type === 'expense' && !original && !initial.pending_item_id && (
                 <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); }} /></div>
+              )}
+              {type !== 'transfer' && (
+                <div className="frow">
+                  <label htmlFor="spread">平攤</label>
+                  <div className="ctrl">
+                    <select id="spread" value={spread} onChange={(e) => setSpread(e.target.value)} onFocus={() => setActive(null)}>
+                      <option value="">不平攤</option>
+                      {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24, 36].map((n) => <option key={n} value={n}>{n} 個月</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+              {type !== 'transfer' && Number(spread) >= 2 && (evaluate(ex.amount) ?? 0) > 0 && (
+                <p className="small muted" style={{ margin: '0 4px' }}>帳戶照樣扣一筆；報表、預算從這個月起每月算 {fmt(((split ? evaluate(ex.mine) : evaluate(ex.amount)) ?? 0) / Number(spread))}</p>
               )}
               {currency !== 'TWD' && (
                 <div className="frow">

@@ -34,13 +34,13 @@ export default function Year() {
   const now = thisMonth();
   const [year, setYear] = useState(Number(now.slice(0, 4)));
   const firstYear = useMemo(() => Number(localDate(data.transactions[data.transactions.length - 1]?.occurred_at ?? new Date().toISOString()).slice(0, 4)), [data.transactions]);
-  const r = useMemo(() => yearReview({ txns: data.transactions, accById: data.accById, tree: data.tree }, year, now), [data, year, now]);
+  const r = useMemo(() => yearReview({ txns: data.statTxns, accById: data.accById, tree: data.tree }, year, now), [data, year, now]);
   const worth = useMemo(() => {
     const end = String(year) === now.slice(0, 4) ? now : `${year}-12`;
     const s = data.worthSeries([`${year - 1}-12`, end], data.settings.worthIncludeStocks);
     return { start: s[0].total, end: s[1].total };
   }, [data, year, now]);
-  const d = useMemo(() => yearDetails({ txns: data.transactions, accById: data.accById, tree: data.tree }, year, todayStr()), [data, year]);
+  const d = useMemo(() => yearDetails({ txns: data.statTxns, accById: data.accById, tree: data.tree }, year, todayStr()), [data, year]);
   const isNow = String(year) === now.slice(0, 4);
   const max = r.top[0]?.total || 1;
 
@@ -154,7 +154,7 @@ export default function Year() {
             <Section title="最大筆的支出">
               <div className="list">
                 {d.biggest.map(({ t, v }) => (
-                  <button key={t.id} type="button" className="item" style={{ width: '100%', border: 0, textAlign: 'left', font: 'inherit', color: 'inherit', background: 'none' }} onClick={() => openEntry({ original: t })}>
+                  <button key={t.id} type="button" className="item" style={{ width: '100%', border: 0, textAlign: 'left', font: 'inherit', color: 'inherit', background: 'none' }} onClick={() => openEntry({ original: t.spread_of ?? t })}>
                     <Tile name={categoryIcon(data.tree, t.category_id)} size={36} />
                     <div className="main">
                       <div className="title">{data.tree.path(t.category_id)}</div>

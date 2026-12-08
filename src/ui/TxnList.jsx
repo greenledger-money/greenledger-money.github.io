@@ -30,7 +30,7 @@ export function TxnRow({ t, accountId }) {
   }
   const subParts = [timeLabel(t.occurred_at), t.type !== 'transfer' && !accountId ? a?.name : null, t.note].filter(Boolean);
   return (
-    <button type="button" className="item" onClick={() => openEntry({ original: t })}>
+    <button type="button" className="item" onClick={() => openEntry({ original: t.spread_of ?? t })}>
       {t.type === 'transfer'
         ? <Tile name="swap" tone="plain" round />
         : <Tile name={categoryIcon(tree, t.category_id)} tone={t.type === 'income' ? 'income' : ''} round />}
@@ -43,6 +43,7 @@ export function TxnRow({ t, accountId }) {
         <span className="row-flex" style={{ gap: 4 }}>
           {t.is_exception && <span className="badge">例外</span>}
           {t.group_id && <span className="badge">分帳</span>}
+          {t.spread_part ? <span className="badge">平攤 {t.spread_part}/{t.spread_months}</span> : Number(t.spread_months) > 1 && <span className="badge">平攤 {t.spread_months} 個月</span>}
           {t.parent_id && <span className="badge">手續費</span>}
           {future && <span className="badge warn">未到</span>}
           {cur !== 'TWD' && t.type !== 'transfer' && <span className="small muted num">≈{fmt(twdOf(t))}</span>}

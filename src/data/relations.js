@@ -4,7 +4,7 @@
 //   - 「清空欄位」（set null）
 // 試用模式用它來模擬資料庫；正式模式刪除成功後，用它同步畫面上的資料。
 
-export const TABLES = ['profiles', 'accounts', 'categories', 'transactions', 'templates', 'recurring_rules',
+export const TABLES = ['profiles', 'accounts', 'categories', 'transactions', 'templates', 'recurring_rules', 'subscriptions',
   'pending_items', 'stock_trades', 'dividends', 'manual_prices'];
 
 const refs = (rows, field, ids) => rows.filter((r) => ids.has(r[field]));
@@ -38,6 +38,8 @@ export function planDelete(tables, table, idList) {
       const tpl = T('templates').filter((x) => fresh.has(x.account_id) || fresh.has(x.to_account_id)).map((x) => x.id);
       const rec = T('recurring_rules').filter((x) => fresh.has(x.account_id) || fresh.has(x.to_account_id)).map((x) => x.id);
       if (tpl.length) queue.push(['templates', new Set(tpl)]);
+      const subs = refs(T('subscriptions'), 'account_id', fresh).map((x) => x.id);
+      if (subs.length) queue.push(['subscriptions', new Set(subs)]);
       if (rec.length) queue.push(['recurring_rules', new Set(rec)]);
     } else if (t === 'categories') {
       const sys = T('categories').find((c) => fresh.has(c.id) && c.system_key);
@@ -48,6 +50,8 @@ export function planDelete(tables, table, idList) {
       const rec = refs(T('recurring_rules'), 'category_id', fresh).map((x) => x.id);
       if (tpl.length) queue.push(['templates', new Set(tpl)]);
       if (rec.length) queue.push(['recurring_rules', new Set(rec)]);
+      const subs = refs(T('subscriptions'), 'category_id', fresh).map((x) => x.id);
+      if (subs.length) queue.push(['subscriptions', new Set(subs)]);
     } else if (t === 'transactions') {
       const kids = refs(T('transactions'), 'parent_id', fresh).map((x) => x.id);
       if (kids.length) queue.push(['transactions', new Set(kids)]);
@@ -56,6 +60,7 @@ export function planDelete(tables, table, idList) {
       refs(T('stock_trades'), 'settlement_txn_id', fresh).forEach((x) => nullify.push({ table: 'stock_trades', id: x.id, field: 'settlement_txn_id' }));
       refs(T('stock_trades'), 'pnl_txn_id', fresh).forEach((x) => nullify.push({ table: 'stock_trades', id: x.id, field: 'pnl_txn_id' }));
     } else if (t === 'recurring_rules') {
+      refs(T('subscriptions'), 'recurring_id', fresh).forEach((x) => nullify.push({ table: 'subscriptions', id: x.id, field: 'recurring_id' }));
       const items = refs(T('pending_items'), 'recurring_id', fresh).map((x) => x.id);
       if (items.length) queue.push(['pending_items', new Set(items)]);
     } else if (t === 'pending_items') {

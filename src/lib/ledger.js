@@ -249,3 +249,30 @@ export function costRate(txns, account, until, excludeId = null) {
   }
   return seen && qty > 0 ? cost / qty : null;
 }
+
+/**
+ * 平攤：spread_months = N 的支出／收入，在統計裡拆成 N 筆、每月一筆（付款當月起算，日期同一天，月底自動調整）。
+ * 帳戶餘額照原本那一筆算；這裡只給報表、預算、首頁本月收支、年度回顧用。
+ * 拆出來的每筆帶 spread_of（原本那筆）和 spread_part（第幾期，從 1 算），金額最後一期補尾差。
+ */
+export function expandSpread(txns) {
+  const out = [];
+  for (const t of txns) {
+    const n = Number(t.spread_months) || 0;
+    if (n < 2 || t.type === 'transfer') { out.push(t); continue; }
+    const total = Number(t.amount);
+    const each = Math.floor((total / n) * 100) / 100;
+    const base = new Date(t.occurred_at);
+    for (let i = 0; i < n; i++) {
+      const y = base.getFullYear(); const m = base.getMonth() + i;
+      const last = new Date(y, m + 1, 0).getDate();
+      const d = new Date(y, m, Math.min(base.getDate(), last), base.getHours(), base.getMinutes(), base.getSeconds());
+      out.push({
+        ...t, id: `${t.id}#${i + 1}`, occurred_at: d.toISOString(),
+        amount: i === n - 1 ? round2(total - each * (n - 1)) : each,
+        spread_of: t, spread_part: i + 1,
+      });
+    }
+  }
+  return out;
+}

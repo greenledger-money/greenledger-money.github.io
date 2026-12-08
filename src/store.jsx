@@ -7,9 +7,10 @@ import { friendlyError } from './data/errors.js';
 import { OFFLINE_TABLES, applyOp, applyOps, flushOps, isNetworkError, readOutbox, stampRows, writeOutbox } from './data/outbox.js';
 import { buildTree } from './lib/categories.js';
 import { makeFx } from './lib/fx.js';
-import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, uid } from './lib/ledger.js';
+import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, expandSpread, uid } from './lib/ledger.js';
 import { runFifo, makePriceBook, valuePositions, stockValueByAccount, tradeNetAmount, realizedTxnPlan, botTradeForm } from './lib/stocks.js';
-import { dueOccurrences, occurrenceDate } from './lib/recurring.js';
+import { dueOccurrences, occurrenceDate, splitMine } from './lib/recurring.js';
+import { prepaidEnd, renewedEnd } from './lib/subscriptions.js';
 import { DEFAULT_SETTINGS, defaultAccountRows, defaultCategoryRows, missingSystemRows } from './lib/defaults.js';
 import { CURRENCIES, round2 } from './lib/money.js';
 import { addDays, startOfDayIso, todayStr } from './lib/dates.js';
@@ -318,8 +319,10 @@ export function LedgerProvider({ backend, user, children }) {
     const settings = { ...DEFAULT_SETTINGS, ...(tables.profiles[0]?.settings ?? {}) };
     const pending = tables.pending_items.filter((p) => p.status === 'pending').sort((a, b) => a.due_date.localeCompare(b.due_date));
     const txns = [...tables.transactions].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+    // 統計用：平攤的支出拆到後面幾個月（報表、預算、首頁本月收支、年度回顧）
+    const statTxns = expandSpread(txns).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
     return {
-      ...tables, transactions: txns, accounts, accById, tree, fx, priceBook, balances, positions, holdings,
+      ...tables, transactions: txns, statTxns, accounts, accById, tree, fx, priceBook, balances, positions, holdings,
       stockValue, worth, worthStocks, worthNoStocks, stockValueAt, worthSeries, settings, pending, unsettled, worthTxns,
       friendsOwe: accounts.find((a) => a.system_key === 'friends_owe'),
       feeCat: tree.bySystemKey('fee'), dividendCat: tree.bySystemKey('dividend'),
@@ -341,6 +344,11 @@ export function LedgerProvider({ backend, user, children }) {
         note: (form.note ?? '').trim(), is_exception: !!form.is_exception,
       };
       if (form.counterparty !== undefined || original?.counterparty) base.counterparty = form.counterparty || null;
+      // 平攤 N 個月（只影響統計）
+      if (form.spread_months !== undefined || original?.spread_months) {
+        const n = Math.round(Number(form.spread_months) || 0);
+        base.spread_months = form.type !== 'transfer' && n >= 2 ? Math.min(n, 60) : null;
+      }
       // 台幣帳戶付外幣：留原本的外幣金額
       const orig = form.type !== 'transfer' && form.orig_currency && Number(form.orig_amount) > 0;
       if (orig || original?.orig_currency) {
@@ -361,6 +369,8 @@ export function LedgerProvider({ backend, user, children }) {
             occurredAt: base.occurred_at, note: base.note, friendsOweId: d.friendsOwe.id, fxRate: base.fx_rate, isException: base.is_exception,
             counterparty: base.counterparty,
           });
+          if (base.spread_months) rows.filter((r) => r.type === 'expense').forEach((r) => { r.spread_months = base.spread_months; });
+          rows[0].pending_item_id = form.pending_item_id ?? null; // 固定收支分帳：確認待確認項目
         } else {
           const row = { id: uid(), ...base, source: form.source ?? 'manual', pending_item_id: form.pending_item_id ?? null };
           rows = [row];
@@ -443,6 +453,7 @@ export function LedgerProvider({ backend, user, children }) {
         amount: round2(Number(form.amount)), note: (form.note ?? '').trim(),
         interval_unit: form.interval_unit, interval_count: Number(form.interval_count) || 1,
         start_date: form.start_date, end_date: form.end_date || null, active: !!form.active,
+        split: form.type === 'expense' && form.split ? form.split : null,
       };
       let saved;
       if (original) {
@@ -474,6 +485,10 @@ export function LedgerProvider({ backend, user, children }) {
         occurred_at: startOfDayIso(item.due_date), note: rule.note || rule.name, is_exception: false, fx_rate: rate,
         source: 'recurring', pending_item_id: item.id,
       };
+      if (rule.split && rule.type === 'expense') {
+        form.split = { mine: splitMine(rule.amount, rule.split) };
+        form.counterparty = rule.split.who || null;
+      }
       if (rule.type === 'transfer') {
         const to = d.accById.get(rule.to_account_id);
         const toRate = d.rateFor(to.currency, item.due_date);
@@ -646,7 +661,80 @@ export function LedgerProvider({ backend, user, children }) {
       return saved;
     }
 
+    // ---------- 訂閱 ----------
+    /** 一次付：記一筆支出（平攤 N 個月），到期日＝起算日＋N 個月的前一天 */
+    async function paySubscription(sub, { date, amount }) {
+      const acc = d.accById.get(sub.account_id);
+      const rate = acc.currency === 'TWD' ? 1 : d.rateFor(acc.currency, date);
+      if (rate == null) throw new Error(`找不到 ${acc.currency} 匯率`);
+      await saveTxn({
+        type: 'expense', amount, account_id: sub.account_id, category_id: sub.category_id, occurred_at: startOfDayIso(date),
+        note: `${sub.name}（${sub.period_months} 個月）`, is_exception: false, fx_rate: rate,
+        spread_months: sub.period_months >= 2 ? sub.period_months : null, source: 'manual',
+      });
+    }
+
+    async function saveSubscription(form, original) {
+      const row = {
+        name: form.name.trim(), billing: form.billing, amount: round2(Number(form.amount)),
+        period_months: form.billing === 'prepaid' ? Math.max(1, Math.round(Number(form.period_months) || 1)) : 1,
+        account_id: form.account_id, category_id: form.category_id, start_date: form.start_date, note: (form.note ?? '').trim(),
+      };
+      if (original) {
+        // 每月扣款：金額、帳戶、分類同步到固定收支（之後的扣款才會用新的）
+        if (original.recurring_id && row.billing === 'monthly') {
+          const rule = T().recurring_rules.find((r) => r.id === original.recurring_id);
+          if (rule) await updateRow('recurring_rules', rule.id, { name: row.name, amount: row.amount, account_id: row.account_id, category_id: row.category_id });
+        }
+        return updateRow('subscriptions', original.id, { ...row, start_date: original.start_date });
+      }
+      if (row.billing === 'monthly') {
+        const rule = await saveRecurring({
+          name: row.name, type: 'expense', account_id: row.account_id, category_id: row.category_id, amount: row.amount,
+          note: '訂閱', interval_unit: 'month', interval_count: 1, start_date: row.start_date, end_date: '', active: true,
+        });
+        return (await insertRows('subscriptions', [{ ...row, recurring_id: rule.id, end_date: null }]))[0];
+      }
+      if (form.record !== false) await paySubscription(row, { date: row.start_date, amount: row.amount });
+      return (await insertRows('subscriptions', [{ ...row, recurring_id: null, end_date: prepaidEnd(row.start_date, row.period_months) }]))[0];
+    }
+
+    /** 停訂（每月扣款）：固定收支設結束日，之後不再產生 */
+    async function stopSubscription(sub, date) {
+      if (sub.recurring_id) await updateRow('recurring_rules', sub.recurring_id, { end_date: date });
+      return updateRow('subscriptions', sub.id, { end_date: date });
+    }
+
+    /** 重新訂閱（每月扣款）：固定收支從新的日期再開始 */
+    async function restartSubscription(sub, date) {
+      const rule = T().recurring_rules.find((r) => r.id === sub.recurring_id);
+      if (rule) await saveRecurring({ ...rule, amount: String(rule.amount), start_date: date, end_date: '', active: true }, rule);
+      else {
+        const r = await saveRecurring({
+          name: sub.name, type: 'expense', account_id: sub.account_id, category_id: sub.category_id, amount: sub.amount,
+          note: '訂閱', interval_unit: 'month', interval_count: 1, start_date: date, end_date: '', active: true,
+        });
+        await updateRow('subscriptions', sub.id, { recurring_id: r.id });
+      }
+      return updateRow('subscriptions', sub.id, { end_date: null, start_date: date });
+    }
+
+    /** 續訂（一次付）：再記一筆，到期日往後延 */
+    async function renewSubscription(sub, { date, amount, months }) {
+      const m = Math.max(1, Math.round(Number(months) || sub.period_months));
+      const next = { ...sub, period_months: m, amount: round2(Number(amount)) };
+      await paySubscription(next, { date, amount: next.amount });
+      return updateRow('subscriptions', sub.id, { amount: next.amount, period_months: m, end_date: renewedEnd(sub, date, m) });
+    }
+
+    /** 刪除訂閱：已記的帳不動；每月扣款的固定收支一起刪（還沒確認的待確認項目也會刪） */
+    async function deleteSubscription(sub) {
+      await removeRows('subscriptions', [sub.id]);
+      if (sub.recurring_id) await removeRows('recurring_rules', [sub.recurring_id]);
+    }
+
     return {
+      saveSubscription, stopSubscription, restartSubscription, renewSubscription, deleteSubscription,
       applyBrokerPending,
       setCategoryException, pastNotException,
       saveTxn, deleteTxn, saveAccount, saveCategory, saveTemplate, useInstantTemplate, saveRecurring,
@@ -669,8 +757,11 @@ export function LedgerProvider({ backend, user, children }) {
     })();
   }, [derived, actions, backend.kind]);
 
+  // 股票頁開著時每分鐘重讀股價（排程盤中每 10 分鐘寫一次）
+  const refreshPrices = useCallback(() => (tablesRef.current ? loadShared(tablesRef.current) : Promise.resolve()), [loadShared]);
+
   const fullStatus = useMemo(() => ({ ...status, queued }), [status, queued]);
-  const value = useMemo(() => ({ backend, user, status: fullStatus, data: derived, actions }), [backend, user, fullStatus, derived, actions]);
+  const value = useMemo(() => ({ backend, user, status: fullStatus, data: derived, actions, refreshPrices }), [backend, user, fullStatus, derived, actions, refreshPrices]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

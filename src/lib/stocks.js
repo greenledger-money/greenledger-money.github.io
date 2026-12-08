@@ -2,7 +2,7 @@
 // 成本算法跟國泰一致：先買的先賣（FIFO），買進手續費算進成本，賣出的手續費＋交易稅從賣出金額扣掉。
 
 import { round2 } from './money.js';
-import { addBusinessDays, startOfDayIso } from './dates.js';
+import { addBusinessDays, addDays, startOfDayIso } from './dates.js';
 import { uid } from './ledger.js';
 
 export const posKey = (t) => `${t.brokerage_account_id}|${t.market}|${t.symbol}`;
@@ -271,4 +271,16 @@ export function botTradeForm(p, pendingId, settings = {}) {
     currency: currencyOfMarket(market), settle_amount: p.settle_amount ?? '', order_no: p.order_no ?? '',
     note: '查帳機器人', pending_item_id: pendingId,
   };
+}
+
+/**
+ * 今日漲跌：現價跟前一個有股價的交易日收盤比。前一天沒有股價（剛開始追蹤）就回傳 null。
+ * 回傳 { prev, change（每股）, pct, valueTwd（這檔今天賺賠多少台幣） }
+ */
+export function dayChange(row, priceBook) {
+  if (!row.priceDate || row.priceSource === 'cost') return null;
+  const prev = priceBook.lookup(row.market, row.symbol, addDays(row.priceDate, -1));
+  if (!prev || !(prev.close > 0)) return null;
+  const change = row.price - prev.close;
+  return { prev: prev.close, change: round2(change), pct: change / prev.close, valueTwd: round2(change * row.shares * (row.rate || 0)) };
 }

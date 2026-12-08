@@ -7,8 +7,9 @@ import { TxnRow } from '../ui/TxnList.jsx';
 import { counts, summarize, twdOf } from '../lib/ledger.js';
 import { fmt } from '../lib/money.js';
 import { addDays, dayLabel, localDate, monthRange, parseYmd, todayStr } from '../lib/dates.js';
-import { describe } from '../lib/recurring.js';
+import { describe, splitMine } from '../lib/recurring.js';
 import { useBackupHealth } from '../ui/useBackup.js';
+import { expiringSoon } from '../lib/subscriptions.js';
 
 export function PendingList() {
   const { data, actions } = useLedger();
@@ -42,6 +43,7 @@ export function PendingList() {
         type: rule.type, amount: rule.amount, account_id: rule.account_id, to_account_id: rule.to_account_id,
         category_id: rule.category_id, note: rule.note || rule.name, occurred_at: new Date(`${p.due_date}T00:00:00`).toISOString(),
         pending_item_id: p.id, source: 'recurring',
+        ...(rule.split && rule.type === 'expense' ? { split_mine: splitMine(rule.amount, rule.split), counterparty: rule.split.who || null } : {}),
       },
     });
   }
@@ -153,7 +155,7 @@ export default function Home() {
   const [day, setDay] = useState(today);
   const touch = useRef(null);
   const month = day.slice(0, 7);
-  const s = useMemo(() => summarize(data.transactions, data.accById, { ...monthRange(month), includeExceptions: data.settings.includeExceptions }), [data, month]);
+  const s = useMemo(() => summarize(data.statTxns, data.accById, { ...monthRange(month), includeExceptions: data.settings.includeExceptions }), [data, month]);
   const { homeShowWorth, homeShowTemplates, homeShowBudget } = data.settings;
   const week = weekOf(day);
   const byDay = useMemo(() => {
@@ -185,6 +187,11 @@ export default function Home() {
       </label>
       <button className="iconbtn" aria-label="設定" onClick={() => go('settings')}><Icon name="gear" /></button>
     </>}>
+      {expiringSoon(data.subscriptions, today).map((s) => (
+        <button key={s.id} type="button" className="notice warn row-flex" style={{ width: '100%', textAlign: 'left', font: 'inherit', border: 0, cursor: 'pointer' }} onClick={() => go('subscriptions')}>
+          <span className="grow">{s.name} {s.end_date === today ? '今天' : dayLabel(s.end_date)}到期，要續訂嗎？</span><Icon name="chev" className="chev" />
+        </button>
+      ))}
       {showBackup && (
         <div className="notice warn row-flex" style={{ padding: 0, gap: 0 }}>
           <button type="button" className="row-flex grow" style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', font: 'inherit', cursor: 'pointer', padding: '10px 4px 10px 14px', gap: 6 }} onClick={() => go('settings')}>

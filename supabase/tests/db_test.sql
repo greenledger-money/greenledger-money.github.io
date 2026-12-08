@@ -255,6 +255,29 @@ select t.ok((select last_used_at is not null from public.inbox_tokens limit 1), 
 select set_config('role', 'postgres', false);
 select t.ok((select count(*) from public.transactions where source = 'shortcut' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0, '捷徑不會寫到別人帳上');
 
+-- ================= 固定收支分帳、平攤、訂閱 =================
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+select t.throws($$insert into public.transactions (type, account_id, to_account_id, amount, to_amount, spread_months) values ('transfer','b0000000-0000-0000-0000-00000000000c','b0000000-0000-0000-0000-00000000000c',1,1,3)$$,
+  'check|spread', '轉帳不能平攤');
+select t.throws($$insert into public.transactions (type, account_id, amount, category_id, spread_months) values ('expense','b0000000-0000-0000-0000-00000000000c',100,'cb000000-0000-0000-0000-000000000001',1)$$,
+  'check|spread', '平攤至少 2 個月');
+insert into public.transactions (type, account_id, amount, category_id, spread_months) values ('expense','b0000000-0000-0000-0000-00000000000c',3000,'cb000000-0000-0000-0000-000000000001',6);
+select t.ok((select count(*) from public.transactions where spread_months = 6) = 1, '平攤：記 6 個月');
+select t.throws($$insert into public.recurring_rules (name, type, account_id, category_id, amount, interval_unit, start_date, split) select 'x','income','b0000000-0000-0000-0000-00000000000c',id,1,'month','2026-01-01','{"mode":"equal","people":2}'::jsonb from public.categories where kind = 'income' limit 1$$,
+  'check|split', '固定收支分帳只能用在支出');
+insert into public.recurring_rules (id, name, type, account_id, category_id, amount, interval_unit, start_date, split)
+values ('ab000000-0000-0000-0000-000000000001', 'Netflix', 'expense', 'b0000000-0000-0000-0000-00000000000c', 'cb000000-0000-0000-0000-000000000001', 390, 'month', '2026-12-01', '{"mode":"equal","people":4,"who":"室友"}');
+insert into public.subscriptions (name, billing, amount, account_id, category_id, recurring_id, start_date)
+values ('Netflix', 'monthly', 390, 'b0000000-0000-0000-0000-00000000000c', 'cb000000-0000-0000-0000-000000000001', 'ab000000-0000-0000-0000-000000000001', '2026-12-01');
+insert into public.subscriptions (name, billing, amount, period_months, account_id, category_id, start_date, end_date)
+values ('Spotify', 'prepaid', 745, 5, 'b0000000-0000-0000-0000-00000000000c', 'cb000000-0000-0000-0000-000000000001', '2026-12-01', '2027-04-30');
+delete from public.recurring_rules where id = 'ab000000-0000-0000-0000-000000000001';
+select t.ok((select recurring_id is null from public.subscriptions where name = 'Netflix'), '刪掉固定收支 → 訂閱留著，連結清空');
+select t.as_user('aaaaaaaa-0000-0000-0000-000000000001');
+select t.ok((select count(*) from public.subscriptions) = 0, '訂閱：看不到別人的');
+select t.as_user(null);
+select t.throws($$select count(*) from public.subscriptions$$, 'permission', '訂閱：未登入讀不到');
+
 -- ================= 自動查帳機器人送券商成交 =================
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 insert into public.accounts (id, name, type) values ('b0000000-0000-0000-0000-0000000000b1', 'B 台股證券', 'brokerage'), ('b0000000-0000-0000-0000-0000000000b2', 'B 交割戶', 'bank');

@@ -8,3 +8,60 @@ test('查帳機器人的成交 → 記一筆成交的表單', async () => {
   const u = botTradeForm({ market: 'US', symbol: 'qqqm', side: 'buy', trade_date: '2026-10-05', settle_date: '2026-10-06', shares: 0.97194, price: 308.66, fee: 0.1, settle_amount: 9527 }, 'p2');
   expect(u).toMatchObject({ symbol: 'QQQM', currency: 'USD', settle_date: '2026-10-06', settle_amount: 9527, kind: 'stock' });
 });
+
+test('今日漲跌：跟前一個有股價的日子比', async () => {
+  const { dayChange, makePriceBook } = await import('../src/lib/stocks.js');
+  const pb = makePriceBook([
+    { market: 'TW', symbol: '2330', price_date: '2026-12-04', close: 1000 },
+    { market: 'TW', symbol: '2330', price_date: '2026-12-07', close: 1050 },
+  ]);
+  const row = { market: 'TW', symbol: '2330', price: 1050, priceDate: '2026-12-07', priceSource: 'auto', shares: 10, rate: 1 };
+  expect(dayChange(row, pb)).toEqual({ prev: 1000, change: 50, pct: 0.05, valueTwd: 500 }); // 週一跟上週五比
+  expect(dayChange({ ...row, priceDate: '2026-12-04', price: 1000 }, pb)).toBe(null); // 前面沒有股價
+  expect(dayChange({ ...row, priceSource: 'cost' }, pb)).toBe(null);
+});
+
+test('固定收支分帳：自己出多少', async () => {
+  const { splitMine } = await import('../src/lib/recurring.js');
+  expect(splitMine(390, { mode: 'equal', people: 4 })).toBe(97.5);
+  expect(splitMine(12000, { mode: 'fixed', mine: 6000 })).toBe(6000);
+  expect(splitMine(500, { mode: 'fixed', mine: 800 })).toBe(500);   // 不會超過總額
+  expect(splitMine(500, null)).toBe(500);
+});
+
+test('平攤：拆到之後每個月，金額補尾差，月底自動調整', async () => {
+  const { expandSpread } = await import('../src/lib/ledger.js');
+  const local = (y, m, d) => new Date(y, m - 1, d, 12, 0).toISOString();
+  const t = { id: 'hair', type: 'expense', amount: 1000, fx_rate: 1, occurred_at: local(2026, 1, 31), spread_months: 3 };
+  const parts = expandSpread([t, { id: 'x', type: 'expense', amount: 50, occurred_at: local(2026, 2, 1) }]);
+  expect(parts.length).toBe(4);
+  const hair = parts.filter((p) => p.spread_of === t);
+  expect(hair.map((p) => p.amount)).toEqual([333.33, 333.33, 333.34]);
+  expect(hair.map((p) => { const d = new Date(p.occurred_at); return `${d.getMonth() + 1}/${d.getDate()}`; })).toEqual(['1/31', '2/28', '3/31']);
+  expect(hair.map((p) => p.spread_part)).toEqual([1, 2, 3]);
+  expect(parts.find((p) => p.id === 'x').spread_of).toBe(undefined);
+  expect(expandSpread([{ ...t, type: 'transfer' }]).length).toBe(1); // 轉帳不平攤
+});
+
+test('訂閱：到期日、每月換算、快到期提醒、停訂', async () => {
+  const { prepaidEnd, subscriptionStatus, expiringSoon } = await import('../src/lib/subscriptions.js');
+  expect(prepaidEnd('2026-12-08', 5)).toBe('2027-05-07');
+  expect(prepaidEnd('2026-01-31', 1)).toBe('2026-02-27');
+  const pre = { billing: 'prepaid', amount: 900, period_months: 3, start_date: '2026-10-01', end_date: '2026-12-31' };
+  expect(subscriptionStatus(pre, null, '2026-12-28')).toMatchObject({ active: true, monthly: 300, due: '2026-12-31', daysLeft: 3 });
+  expect(subscriptionStatus(pre, null, '2027-01-01').active).toBe(false);
+  expect(expiringSoon([pre], '2026-12-24').length).toBe(1);
+  expect(expiringSoon([pre], '2026-12-20').length).toBe(0);
+  const rule = { active: true, start_date: '2026-11-05', interval_unit: 'month', interval_count: 1, next_index: 2, end_date: null };
+  const mon = { billing: 'monthly', amount: 390, recurring_id: 'r', end_date: null };
+  expect(subscriptionStatus(mon, rule, '2026-12-08')).toMatchObject({ active: true, monthly: 390, due: '2027-01-05' });
+  expect(subscriptionStatus({ ...mon, end_date: '2026-12-01' }, { ...rule, end_date: '2026-12-01' }, '2026-12-08').active).toBe(false);
+  expect(subscriptionStatus({ ...mon, end_date: '2026-12-08' }, { ...rule, end_date: '2026-12-08' }, '2026-12-08').active).toBe(false); // 今天停訂
+});
+
+test('訂閱續訂：還沒到期就接在後面', async () => {
+  const { renewedEnd } = await import('../src/lib/subscriptions.js');
+  const sub = { end_date: '2027-05-07' };
+  expect(renewedEnd(sub, '2026-12-08', 5)).toBe('2027-10-07');
+  expect(renewedEnd(sub, '2027-06-01', 1)).toBe('2027-06-30'); // 過期才續：從付款日算
+});

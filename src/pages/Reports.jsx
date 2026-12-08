@@ -36,7 +36,7 @@ function useFilteredOut(catSet, kind, range, incl) {
     if (incl === true || !catSet) return null;
     const lo = range.from.getTime(); const hi = range.to.getTime();
     let n = 0; let sum = 0;
-    for (const t of data.transactions) {
+    for (const t of data.statTxns) {
       if (t.type !== kind || !catSet.has(t.category_id)) continue;
       const ms = Date.parse(t.occurred_at);
       if (ms < lo || ms >= hi || !counts(t, data.accById, true) || counts(t, data.accById, incl)) continue;
@@ -85,11 +85,11 @@ export default function Reports() {
   const { data } = useLedger();
   const { rs, set, range, label } = useReportState();
   const { kind, incl } = rs;
-  const s = useMemo(() => summarize(data.transactions, data.accById, { ...range, includeExceptions: incl }), [data, range.from.getTime(), range.to.getTime(), incl]);
-  const rows = useMemo(() => categoryBreakdown({ txns: data.transactions, tree: data.tree, accById: data.accById, kind, ...range, includeExceptions: incl, parentId: null }),
+  const s = useMemo(() => summarize(data.statTxns, data.accById, { ...range, includeExceptions: incl }), [data, range.from.getTime(), range.to.getTime(), incl]);
+  const rows = useMemo(() => categoryBreakdown({ txns: data.statTxns, tree: data.tree, accById: data.accById, kind, ...range, includeExceptions: incl, parentId: null }),
     [data, kind, range.from.getTime(), range.to.getTime(), incl]);
   const months = lastMonths(thisMonth(), 12);
-  const trend = useMemo(() => monthlyTrend(data.transactions, data.accById, months, incl), [data, incl]);
+  const trend = useMemo(() => monthlyTrend(data.statTxns, data.accById, months, incl), [data, incl]);
   const worth = useMemo(() => data.worthSeries(months, data.settings.worthIncludeStocks), [data]);
 
   const iconOf = (r) => (data.tree.byId.get(r.id) ? categoryIcon(data.tree, r.id) : 'tag');
@@ -147,7 +147,7 @@ export function ReportCategory({ id }) {
   const { rs, set, range, label } = useReportState();
   const node = data.tree.byId.get(id);
   const kind = node?.kind ?? rs.kind;
-  const rows = useMemo(() => categoryBreakdown({ txns: data.transactions, tree: data.tree, accById: data.accById, kind, ...range, includeExceptions: rs.incl, parentId: id }),
+  const rows = useMemo(() => categoryBreakdown({ txns: data.statTxns, tree: data.tree, accById: data.accById, kind, ...range, includeExceptions: rs.incl, parentId: id }),
     [data, kind, id, range.from.getTime(), range.to.getTime(), rs.incl]);
   const total = rows.reduce((x, r) => x + r.total, 0);
   const catSet = useMemo(() => data.tree.descendants(id), [data.tree, id]);
@@ -181,7 +181,7 @@ export function ReportTxns({ id }) {
     if (!node) return [];
     const set2 = catSet;
     const lo = range.from.getTime(); const hi = range.to.getTime();
-    return data.transactions.filter((t) => t.type === node.kind && set2.has(t.category_id) && counts(t, data.accById, rs.incl)
+    return data.statTxns.filter((t) => t.type === node.kind && set2.has(t.category_id) && counts(t, data.accById, rs.incl)
       && Date.parse(t.occurred_at) >= lo && Date.parse(t.occurred_at) < hi);
   }, [data, catId, self, range.from.getTime(), range.to.getTime(), rs.incl]);
   const total = txns.reduce((x, t) => x + twdOf(t), 0);

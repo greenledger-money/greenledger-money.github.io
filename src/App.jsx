@@ -11,6 +11,7 @@ import Transactions from './pages/Transactions.jsx';
 import Reports, { ReportCategory, ReportTxns } from './pages/Reports.jsx';
 import Stocks, { StockDetail, TradeSheet } from './pages/Stocks.jsx';
 import { Categories, More, Recurring, Templates } from './pages/Manage.jsx';
+import Subscriptions from './pages/Subscriptions.jsx';
 import Import from './pages/Import.jsx';
 import Inbox from './pages/Inbox.jsx';
 import Friends from './pages/Friends.jsx';
@@ -47,7 +48,7 @@ const TABS = [
   { name: 'reports', label: '報表', icon: 'chart' },
   { name: 'more', label: '更多', icon: 'more' },
 ];
-const TAB_OF = { budget: 'more', rcat: 'reports', rtx: 'reports', account: 'accounts', transactions: 'more', stocks: 'more', stock: 'more', templates: 'more', recurring: 'more', categories: 'more', import: 'more', inbox: 'more', friends: 'more', worth: 'accounts', goals: 'more', year: 'reports', export: 'more', settings: 'more', privacy: 'more' };
+const TAB_OF = { budget: 'more', rcat: 'reports', rtx: 'reports', account: 'accounts', transactions: 'more', stocks: 'more', stock: 'more', templates: 'more', recurring: 'more', subscriptions: 'more', categories: 'more', import: 'more', inbox: 'more', friends: 'more', worth: 'accounts', goals: 'more', year: 'reports', export: 'more', settings: 'more', privacy: 'more' };
 
 function Shell({ openEntry }) {
   const { status, data, actions, backend } = useLedger();
@@ -81,6 +82,7 @@ function Shell({ openEntry }) {
     case 'stock': page = <StockDetail id={route.arg} key={route.arg} />; break;
     case 'templates': page = <Templates />; break;
     case 'recurring': page = <Recurring />; break;
+    case 'subscriptions': page = <Subscriptions />; break;
     case 'categories': page = <Categories />; break;
     case 'import': page = <Import />; break;
     case 'inbox': page = <Inbox />; break;

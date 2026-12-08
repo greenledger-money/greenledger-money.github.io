@@ -39,8 +39,8 @@ function useBudgetNumbers(month) {
   const { data } = useLedger();
   const b = readBudget(data.settings);
   const year = Number(month.slice(0, 4));
-  const s = useMemo(() => spending({ txns: data.transactions, accById: data.accById, tree: data.tree, ...monthRange(month) }), [data, month]);
-  const ys = useMemo(() => spending({ txns: data.transactions, accById: data.accById, tree: data.tree, ...yearRange(year) }), [data, year]);
+  const s = useMemo(() => spending({ txns: data.statTxns, accById: data.accById, tree: data.tree, ...monthRange(month) }), [data, month]);
+  const ys = useMemo(() => spending({ txns: data.statTxns, accById: data.accById, tree: data.tree, ...yearRange(year) }), [data, year]);
   const today = todayStr();
   const days = daysLeft(month, today);
   const months = monthsLeft(year, today);
