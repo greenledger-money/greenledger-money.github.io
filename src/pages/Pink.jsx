@@ -125,7 +125,7 @@ export function PinkHome() {
           <div className="pk-shelf" aria-label="範本">
             {tpl.sorted.map((t) => (
               <button key={t.id} type="button" className="pk-shelf-item" disabled={tpl.busy} onClick={() => tpl.use(t)}>
-                <Cute name={t.type === 'transfer' ? 'swap' : categoryIcon(data.tree, t.category_id)} size={44} /><span>{t.mode === 'instant' ? '⚡︎' : ''}{t.name}</span>
+                <Cute name={t.type === 'transfer' ? 'swap' : categoryIcon(data.tree, t.category_id)} /><span>{t.mode === 'instant' ? '⚡︎' : ''}{t.name}</span>
               </button>
             ))}
             <button type="button" className="pk-shelf-item add" onClick={() => go('templates')}>
@@ -137,7 +137,7 @@ export function PinkHome() {
 
       <main className="pk-body">
         <section className="pk-card pk-summary">
-          <span className="pk-badge"><Cute name="book" size={54} /></span>
+          <span className="pk-badge"><Cute name="book" /></span>
           <div className="pk-monthbar">
             <button type="button" className="pk-arrow prev" aria-label="上個月" onClick={() => moveMonth(-1)}><Icon name="back" /></button>
             <label className="pk-month">
@@ -147,12 +147,12 @@ export function PinkHome() {
             <button type="button" className="pk-arrow" aria-label="下個月" onClick={() => moveMonth(1)}><Icon name="chev" /></button>
             <span className="grow" />
             <button type="button" className="pk-ibtn2" aria-label={`待確認 ${data.pending.length} 筆`} onClick={() => pendingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-              <Cute name="mail" size={40} />{data.pending.length > 0 && <i className="pk-dot">{data.pending.length}</i>}
+              <Cute name="mail" />{data.pending.length > 0 && <i className="pk-dot">{data.pending.length}</i>}
             </button>
             <span className="pk-vsep" />
             <button type="button" className="pk-ibtn2" aria-pressed={incExc} aria-label={incExc ? '收支含例外（按一下改成不含）' : '收支不含例外（按一下改成含）'}
               onClick={() => run(() => actions.updateSettings({ includeExceptions: !incExc }))}>
-              <Cute name="eye" size={40} />{incExc && <i className="pk-check"><Icon name="check" /></i>}
+              <Cute name="eye" />{incExc && <i className="pk-check"><Icon name="check" /></i>}
             </button>
           </div>
           <div className="pk-netrow">
@@ -196,7 +196,7 @@ export function PinkHome() {
 }
 
 function PinkEmpty({ text }) {
-  return <div className="pk-empty"><Cute name="face" size={64} /><b>{text}</b></div>;
+  return <div className="pk-empty"><Cute name="face" /><b>{text}</b></div>;
 }
 
 export function PinkAccounts() {
@@ -221,7 +221,7 @@ export function PinkAccounts() {
   const row = (a, groupIds) => {
     if (sorting) {
       return (
-        <Item key={a.id} title={a.name} sub={accountTypeLabel(a.type)} chevron={false} left={<Cute name={accountIcon(a)} size={44} />}>
+        <Item key={a.id} title={a.name} sub={accountTypeLabel(a.type)} chevron={false} left={<Cute name={accountIcon(a)} />}>
           <MoveButtons ids={groupIds} id={a.id} label={a.name} onMove={(ids) => run(() => actions.reorder('accounts', ids))} />
         </Item>
       );
@@ -232,7 +232,7 @@ export function PinkAccounts() {
     const sub = isBrk ? '股票市值' : data.unsettled.get(a.id) ? `待交割 ${fmt(data.unsettled.get(a.id), a.currency, { sign: true })}` : null;
     return (
       <button key={a.id} type="button" className="pk-acc" onClick={() => go('account', a.id)}>
-        <Cute name={accountIcon(a)} size={56} />
+        <Cute name={accountIcon(a)} />
         <span className="grow"><b>{a.name}</b>{sub && <small>{sub}</small>}</span>
         <span className="right">
           <Money value={native} currency={a.currency} className={native < 0 ? 'expense' : ''} />
@@ -305,7 +305,7 @@ export function PinkMore() {
       <main className="pk-grid">
         {links.map(([href, icon, title, sub]) => (
           <a key={href} href={`#${href}`} className="pk-tile" title={sub || undefined}>
-            <Cute name={icon} size={64} />
+            <Cute name={icon} />
             <b>{title}</b>
           </a>
         ))}

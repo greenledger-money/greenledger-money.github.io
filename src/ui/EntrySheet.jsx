@@ -422,7 +422,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     const pick = (id) => { setCategoryId(id); if (alwaysExc(id)) setIsException(true); setError(''); };
     const catBtn = (n, { label = n.name, onTap, sel, more = false } = {}) => (
       <button key={`${n.id}-${label}`} type="button" className="pe-cat" aria-pressed={!!sel} onClick={onTap}>
-        <Cute name={categoryIcon(data.tree, n.id)} size={50} />
+        <Cute name={categoryIcon(data.tree, n.id)} />
         <span>{label}{more && <i aria-label="有子分類"> ›</i>}</span>
       </button>
     );
@@ -440,7 +440,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           {TYPES.map(([v, l, ic]) => (
             <button key={v} type="button" className="pe-type" aria-pressed={type === v} aria-label={l}
               onClick={() => { setTab(v); changeType(v); setDrill(null); if (v === 'transfer' || catTab === 'set') setCatTab('recent'); }}>
-              <Cute name={ic} size={34} />{type === v && <span>{l}</span>}
+              <Cute name={ic} />{type === v && <span>{l}</span>}
             </button>
           ))}
           <button type="button" className="pe-x ok" aria-label="儲存" onClick={() => save()} disabled={busy}><Icon name="check" /></button>
@@ -452,7 +452,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             {tabs.map(([v, l, ic]) => (
               <button key={v} type="button" role="tab" aria-selected={ctab === v}
                 onClick={() => { if (v === 'set') { onClose(false); go('categories'); return; } setCatTab(v); if (v !== 'all') setDrill(null); }}>
-                <Cute name={ic} size={24} />{l}
+                <Cute name={ic} />{l}
               </button>
             ))}
           </div>
@@ -460,7 +460,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           {ctab === 'tpl' ? templateList : type !== 'transfer' ? (
             ctab === 'recent' ? (
               <>
-                <p className="pe-hint"><Cute name="sparkle" size={20} />照你最常記的分類排</p>
+                <p className="pe-hint"><Cute name="sparkle" />照你最常記的分類排</p>
                 <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}</div>
               </>
             ) : (
@@ -484,14 +484,14 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             <>
               <div className="pe-xfer">
                 <div className="pe-xacc">
-                  <Cute name={accountIcon(acc)} size={64} />
+                  <Cute name={accountIcon(acc)} />
                   <b>{acc?.name ?? '轉出帳戶'}</b>
                   <span className="num expense">-{fmt(amount ?? 0, currency, { exact: true })}</span>
                   <AccountSelect className="overlay-select" value={accountId} onChange={(v) => { setAccountId(v); setManual((m) => ({ ...m, fx: false })); }} />
                 </div>
                 <button type="button" className="pe-swap" onClick={swapAccounts} disabled={!toAccountId} aria-label="交換轉出和轉入帳戶"><Icon name="swap" /></button>
                 <div className="pe-xacc">
-                  <Cute name={toAcc ? accountIcon(toAcc) : 'swap'} size={64} />
+                  <Cute name={toAcc ? accountIcon(toAcc) : 'swap'} />
                   <b>{toAcc?.name ?? '請選擇帳戶'}</b>
                   {toAcc && <span className="num income">+{fmt(toAmountShown ?? 0, toCurrency, { exact: true })}</span>}
                   <AccountSelect className="overlay-select" value={toAccountId} placeholder="選擇轉入帳戶" filter={(a) => a.id !== accountId} onChange={(v) => { setToAccountId(v); setManual((m) => ({ ...m, toFx: false, toAmount: false })); }} />
@@ -531,7 +531,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           <div className="pe-row">
             {type !== 'transfer' ? (
               <label className="pe-key soft pe-accbtn" aria-label={`帳戶：${acc?.name ?? '未選'}`}>
-                <Cute name={accountIcon(acc)} size={40} />
+                <Cute name={accountIcon(acc)} />
                 <AccountSelect className="overlay-select" value={accountId} onChange={(v) => { setAccountId(v); setManual((m) => ({ ...m, fx: false })); }} />
               </label>
             ) : <span />}
@@ -552,7 +552,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           {active && active !== 'amount' && <div className="pe-target">正在輸入：{TARGET[active]}　<button type="button" className="link" onClick={() => setActive('amount')}>改回金額</button></div>}
           <div className="pe-row4">
             {type !== 'transfer'
-              ? <button type="button" className="pe-key soft" aria-pressed={isException} onClick={() => setIsException(!isException)} aria-label="例外（不規律的大額支出）"><Cute name="face" size={34} /><small>例外</small></button>
+              ? <button type="button" className="pe-key soft" aria-pressed={isException} onClick={() => setIsException(!isException)} aria-label="例外（不規律的大額支出）"><Cute name="face" /><small>例外</small></button>
               : <span />}
             <label className="pe-key soft pe-date">
               <span className="num">{date === todayStr() ? 'TODAY' : `${mo}/${d}`}</span>
