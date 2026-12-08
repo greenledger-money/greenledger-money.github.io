@@ -18,6 +18,25 @@ export const GIRLY_COLORS = [
   { key: 'chick', label: '小雞黃', swatch: '#f7cf3e' },
 ];
 
+/** App 圖示：倉鼠是預設，其他三個可以在設定換。換了之後主畫面的 app 要刪掉重新加入才會變 */
+export const APP_ICONS = [
+  { key: 'hamster', label: '倉鼠' },
+  { key: 'dog-ear', label: '垂耳狗' },
+  { key: 'dog-sleep', label: '睡覺狗' },
+  { key: 'dog-fluffy', label: '毛毛狗' },
+];
+export const iconKeyOf = (settings = {}) => (APP_ICONS.some((i) => i.key === settings.appIcon) ? settings.appIcon : 'hamster');
+export const iconSrc = (key, size = 192) => `icons/icon-${key}-${size}.png`;
+
+/** 把網頁的圖示、加入主畫面用的圖示、manifest 換成選的那個 */
+export function applyAppIcon(key) {
+  if (typeof document === 'undefined') return;
+  const set = (sel, href) => document.querySelectorAll(sel).forEach((l) => { l.href = href; });
+  set('link[rel=apple-touch-icon]', iconSrc(key, 180));
+  set('link[rel=icon]', iconSrc(key, 192));
+  set('link[rel=manifest]', key === 'hamster' ? 'manifest.webmanifest' : `manifest-${key}.webmanifest`);
+}
+
 /** 從設定算出現在的外觀：{ girly, mode, accent } */
 export function appearanceOf(settings = {}) {
   const girly = settings.theme === 'pink';

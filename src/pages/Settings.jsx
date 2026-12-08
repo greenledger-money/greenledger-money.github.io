@@ -1,5 +1,5 @@
 // 匯出 CSV、設定（Passkey、預設值、刪除帳號）、隱私權政策
-import { CLASSIC_COLORS, GIRLY_COLORS, appearanceOf } from '../lib/themes.js';
+import { APP_ICONS, CLASSIC_COLORS, GIRLY_COLORS, appearanceOf, iconKeyOf, iconSrc } from '../lib/themes.js';
 import { useEffect, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Field, Group, Icon, Item, Page, Section, Seg, Toggle, back, downloadText, useAction, useUI, Tile } from '../ui/kit.jsx';
@@ -228,6 +228,15 @@ export function Settings() {
                 <button key={c.key} type="button" className="swatch" aria-pressed={look.accent === c.key} style={{ '--sw': c.swatch }}
                   onClick={() => upd({ [look.girly ? 'accentGirly' : 'accentClassic']: c.key })}>
                   <i aria-hidden="true" />{c.label}
+                </button>
+              ))}
+            </div>
+          </Group>
+          <Group label="App 圖示" hint="換了之後，主畫面的 app 要刪掉重新加入才會變">
+            <div className="swatches icons">
+              {APP_ICONS.map((i) => (
+                <button key={i.key} type="button" className="swatch" aria-pressed={iconKeyOf(s) === i.key} onClick={() => upd({ appIcon: i.key })}>
+                  <img src={iconSrc(i.key, 180)} alt="" />{i.label}
                 </button>
               ))}
             </div>
