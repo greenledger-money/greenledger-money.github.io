@@ -34,7 +34,10 @@ export default function Import() {
     if (!file) return;
     setErr('');
     try {
-      const text = await file.text();
+      // CW 有的版本匯出 Big5：UTF-8 讀出來沒有「日期」欄位就改用 Big5 再試一次
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (!text.includes('日期')) { try { const big5 = new TextDecoder('big5').decode(buf); if (big5.includes('日期')) text = big5; } catch { /* 瀏覽器不支援 Big5 就算了 */ } }
       const p = analyzeCW(text);
       setPlan(p);
       const a = {};
@@ -50,7 +53,7 @@ export default function Import() {
       for (const x of p.categories) r[`${x.kind}|${x.main}`] = x.main.replace(/（公$/, '/訂閱').slice(0, 30);
       setRename(r);
       setStep(2);
-    } catch (ex) { setErr(friendlyError(ex)); }
+    } catch (ex) { setErr(friendlyError(ex)); e.target.value = ''; }
   }
 
   const mains = useMemo(() => {
@@ -173,6 +176,7 @@ export default function Import() {
             </ul>
           </div>
           <Field label="選擇 CW 匯出的 CSV"><input className="input" type="file" accept=".csv,text/csv" onChange={onFile} /></Field>
+          {err && <div className="error" role="alert">{err}</div>}
           {prevImported > 0 && (
             <div className="notice warn row-flex wrap">
               <span className="grow">之前已經匯入過 {prevImported} 筆。重新匯入前建議先刪掉，以免重複。</span>
