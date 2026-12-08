@@ -1,4 +1,4 @@
-# 小綠記帳
+# Mountney
 
 取代 CWMoney 的記帳網頁 app（PWA）。iPhone 用 Safari 打開網址、按「加入主畫面」就能當 app 用，Android 用 Chrome 安裝。
 

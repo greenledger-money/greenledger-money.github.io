@@ -50,7 +50,7 @@ export async function encryptBackup(obj, passphrase) {
 /** 加密的 bytes → 物件。密碼錯或檔案壞掉會丟錯誤 */
 export async function decryptBackup(bytes, passphrase) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (b.length < 34 || new TextDecoder().decode(b.slice(0, 5)) !== 'GLBK1') throw new Error('不是小綠記帳的備份檔');
+  if (b.length < 34 || new TextDecoder().decode(b.slice(0, 5)) !== 'GLBK1') throw new Error('不是Mountney的備份檔');
   const key = await deriveKey(passphrase, b.slice(5, 21));
   let gz;
   try { gz = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(21, 33) }, key, b.slice(33)); }

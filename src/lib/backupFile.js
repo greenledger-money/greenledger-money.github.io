@@ -16,9 +16,9 @@ export async function openBackupFile(bytes, askPass) {
     if (pass === null) return null;
     payload = await readBackup(b, pass);
   } else {
-    try { payload = JSON.parse(new TextDecoder().decode(b)); } catch { throw new Error('這不是小綠記帳的備份檔'); }
+    try { payload = JSON.parse(new TextDecoder().decode(b)); } catch { throw new Error('這不是Mountney的備份檔'); }
   }
-  if (payload?.format !== 'greenledger-backup' || !payload.data?.tables?.transactions) throw new Error('這不是小綠記帳的備份檔');
+  if (payload?.format !== 'greenledger-backup' || !payload.data?.tables?.transactions) throw new Error('這不是Mountney的備份檔');
   return { payload, summary: backupSummary(payload) };
 }
 

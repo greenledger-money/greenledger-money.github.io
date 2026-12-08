@@ -19,7 +19,7 @@ export function restoreSql(payload, fromUser, toUser, { force = false } = {}) {
   const json = JSON.stringify(payload.data);
   let tag = 'glbk'; while (json.includes(`$${tag}$`)) tag += 'x';
   return [
-    `-- 小綠記帳還原：快照 #${payload.snapshot_id}（${payload.taken_at}）`,
+    `-- Mountney還原：快照 #${payload.snapshot_id}（${payload.taken_at}）`,
     '\\set ON_ERROR_STOP 1',
     'begin;',
     `select backup.restore($${tag}$${json}$${tag}$::jsonb, '${fromUser}', '${toUser}', ${force});`,
