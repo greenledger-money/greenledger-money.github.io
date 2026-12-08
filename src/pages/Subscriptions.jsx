@@ -3,11 +3,30 @@ import { useMemo, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Empty, Field, Item, Page, Section, Seg, Sheet, Toggle, back, useAction, useUI } from '../ui/kit.jsx';
 import { AccountSelect, CategoryButton } from '../ui/pickers.jsx';
-import { subscriptionStatus, prepaidEnd, renewedEnd } from '../lib/subscriptions.js';
+import { subscriptionStatus, prepaidEnd, renewedEnd, monthlyOf } from '../lib/subscriptions.js';
+import { describe } from '../lib/recurring.js';
 import { dayLabel, todayStr } from '../lib/dates.js';
 import { fmt } from '../lib/money.js';
 
 const BILLING = [{ value: 'monthly', label: '每月扣款' }, { value: 'prepaid', label: '一次付好幾個月' }];
+
+/** 從現有的固定收支挑一條變成訂閱 */
+function PickRecurring({ onClose }) {
+  const { data, actions } = useLedger();
+  const [run, busy] = useAction();
+  const linked = new Set(data.subscriptions.map((s) => s.recurring_id).filter(Boolean));
+  const rules = data.recurring_rules.filter((r) => r.type === 'expense' && !linked.has(r.id));
+  return (
+    <Sheet title="從固定收支加入" onClose={onClose}>
+      <div className="list">
+        {rules.length ? rules.map((r) => (
+          <Item key={r.id} title={r.name} sub={`${describe(r)} · ${fmt(r.amount)}${r.interval_unit !== 'month' || Number(r.interval_count) !== 1 ? ` · 每月約 ${fmt(monthlyOf(r))}` : ''}`}
+            onClick={async () => { if (!busy && await run(() => actions.setRecurringSubscription(r, true), `已加入 ${r.name}`)) onClose(); }} chevron />
+        )) : <Empty>沒有可以加入的支出固定收支</Empty>}
+      </div>
+    </Sheet>
+  );
+}
 
 function SubSheet({ original, onClose }) {
   const { data, actions } = useLedger();
@@ -112,6 +131,7 @@ export default function Subscriptions() {
 
   const row = ({ s, st }) => {
     const acc = data.accById.get(s.account_id);
+    const rule = data.recurring_rules.find((r) => r.id === s.recurring_id);
     const when = st.due ? `${st.label} ${dayLabel(st.due)}${st.active && st.daysLeft != null ? `（${st.daysLeft <= 0 ? '今天' : `${st.daysLeft} 天後`}）` : ''}` : st.label;
     const soon = s.billing === 'prepaid' && st.active && st.daysLeft != null && st.daysLeft <= 7;
     return (
@@ -119,7 +139,7 @@ export default function Subscriptions() {
         <button type="button" className="main" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', font: 'inherit', color: 'inherit' }} onClick={() => setSheet({ kind: 'edit', sub: s })}>
           <div className="title">{s.name}</div>
           <div className={`sub ${soon ? 'expense' : ''}`}>{when}</div>
-          <div className="sub">{s.billing === 'prepaid' ? `一次 ${fmt(s.amount)}／${s.period_months} 個月` : '每月扣款'} · {acc?.name ?? ''}</div>
+          <div className="sub">{s.billing === 'prepaid' ? `一次 ${fmt(s.amount)}／${s.period_months} 個月` : rule ? `${describe(rule)} ${fmt(rule.amount)}` : '每月扣款'} · {acc?.name ?? ''}</div>
         </button>
         <div className="value"><span className="num">{fmt(st.monthly)}</span><span className="small muted">每月</span></div>
         <div className="row-flex" style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -142,7 +162,10 @@ export default function Subscriptions() {
         </div>
         <div className="small muted">在訂 {active.length} 個 · 一年約 {fmt(monthly * 12)}</div>
       </div>
-      <button className="btn primary block" onClick={() => setSheet({ kind: 'edit' })}>＋ 新增訂閱</button>
+      <div className="grid2">
+        <button className="btn primary" onClick={() => setSheet({ kind: 'edit' })}>＋ 新增訂閱</button>
+        <button className="btn" onClick={() => setSheet({ kind: 'pick' })}>從固定收支加入</button>
+      </div>
       <Section title="在訂中">
         <div className="list">{active.length ? active.map(row) : <Empty>沒有在訂的</Empty>}</div>
       </Section>
@@ -152,7 +175,8 @@ export default function Subscriptions() {
         </Section>
       )}
       {sheet?.kind === 'edit' && <SubSheet original={sheet.sub} onClose={() => setSheet(null)} />}
-      {sheet && sheet.kind !== 'edit' && <ActionSheet sub={sheet.sub} mode={sheet.kind} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'pick' && <PickRecurring onClose={() => setSheet(null)} />}
+      {sheet && !['edit', 'pick'].includes(sheet.kind) && <ActionSheet sub={sheet.sub} mode={sheet.kind} onClose={() => setSheet(null)} />}
     </Page>
   );
 }

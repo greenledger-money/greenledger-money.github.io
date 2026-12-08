@@ -131,7 +131,8 @@ function RecurringSheet({ original, onClose }) {
   const { data, actions } = useLedger();
   const { confirm } = useUI();
   const [run, busy] = useAction();
-  const [f, setF] = useState(() => original ? { ...original, amount: String(Number(original.amount)), end_date: original.end_date ?? '' }
+  const linkedSub = original ? data.subscriptions.some((s) => s.recurring_id === original.id) : false;
+  const [f, setF] = useState(() => original ? { ...original, amount: String(Number(original.amount)), end_date: original.end_date ?? '', subscription: linkedSub }
     : { name: '', type: 'expense', account_id: null, to_account_id: null, category_id: null, amount: '', note: '', interval_unit: 'month', interval_count: 1, start_date: todayStr(), end_date: '', active: true });
   const [err, setErr] = useState('');
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v?.target ? v.target.value : v }));
@@ -145,7 +146,7 @@ function RecurringSheet({ original, onClose }) {
     if (f.end_date && f.end_date < f.start_date) return setErr('結束日不能早於起始日');
     if (f.split && f.split.mode === 'fixed' && !(Number(f.split.mine) >= 0)) return setErr('請輸入自己出多少');
     if (f.split && f.split.mode === 'equal' && !(Number(f.split.people) >= 2)) return setErr('平分至少 2 人');
-    if (await run(() => actions.saveRecurring({ ...f, split: f.type === 'expense' ? normSplit(f.split) : null }, original), '已儲存')) onClose();
+    if (await run(() => actions.saveRecurring({ ...f, split: f.type === 'expense' ? normSplit(f.split) : null, subscription: f.type === 'expense' ? !!f.subscription : false }, original), '已儲存')) onClose();
   }
   async function remove() {
     if (!(await confirm(`刪除「${original.name}」？已經記好的帳不會被刪，還沒確認的待確認項目會一起刪除。`, { ok: '刪除', danger: true }))) return;
@@ -163,6 +164,10 @@ function RecurringSheet({ original, onClose }) {
             ? <div className="frow"><span className="lbl">轉入</span><div className="ctrl"><AccountSelect className="" value={f.to_account_id} onChange={set('to_account_id')} placeholder="選擇轉入帳戶" /></div></div>
             : <div className="frow"><span className="lbl">分類</span><div className="ctrl"><CategoryButton kind={f.type} value={f.category_id} onChange={set('category_id')} /></div></div>}
           <div className="frow"><label htmlFor="rnote">備註</label><div className="ctrl"><input id="rnote" value={f.note} onChange={set('note')} placeholder="選填" /></div></div>
+          {f.type === 'expense' && (
+            <div className="frow"><span className="lbl">訂閱</span><span className="grow small muted">出現在訂閱頁</span>
+              <Toggle label="訂閱" checked={!!f.subscription} onChange={(v) => setF((x) => ({ ...x, subscription: v }))} /></div>
+          )}
           {f.type === 'expense' && (
             <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">別人的部分記到「朋友欠我」</span>
               <Toggle label="分帳" checked={!!f.split} onChange={(v) => setF((x) => ({ ...x, split: v ? { mode: 'equal', people: 2, mine: '', who: '' } : null }))} /></div>
@@ -213,7 +218,7 @@ export function Recurring() {
           const nd = nextDate(r);
           return (
             <Item key={r.id} onClick={() => setEdit(r)} title={<>{r.name}{!r.active && <span className="badge"> 暫停</span>}</>}
-              sub={`${describe(r)}${r.split ? ` · 分帳${r.split.mode === 'equal' ? ` ${r.split.people} 人` : ''}` : ''} · ${nd ? `下次 ${dayLabel(nd)}` : '已結束'} · ${acc?.name ?? ''}`}
+              sub={`${data.subscriptions.some((s) => s.recurring_id === r.id) ? '訂閱 · ' : ''}${describe(r)}${r.split ? ` · 分帳${r.split.mode === 'equal' ? ` ${r.split.people} 人` : ''}` : ''} · ${nd ? `下次 ${dayLabel(nd)}` : '已結束'} · ${acc?.name ?? ''}`}
               value={<Money value={r.amount} currency={acc?.currency} tone={r.type === 'expense' ? 'expense' : r.type === 'income' ? 'income' : ''} />} />
           );
         }) : <Empty>還沒有固定收支</Empty>}

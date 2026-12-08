@@ -65,3 +65,12 @@ test('訂閱續訂：還沒到期就接在後面', async () => {
   expect(renewedEnd(sub, '2026-12-08', 5)).toBe('2027-10-07');
   expect(renewedEnd(sub, '2027-06-01', 1)).toBe('2027-06-30'); // 過期才續：從付款日算
 });
+
+test('固定收支換算每月', async () => {
+  const { monthlyOf, subscriptionStatus } = await import('../src/lib/subscriptions.js');
+  expect(monthlyOf({ amount: 1200, interval_unit: 'year', interval_count: 1 })).toBe(100);
+  expect(monthlyOf({ amount: 300, interval_unit: 'month', interval_count: 3 })).toBe(100);
+  expect(monthlyOf({ amount: 390, interval_unit: 'month', interval_count: 1 })).toBe(390);
+  const rule = { active: true, amount: 1200, start_date: '2026-03-01', interval_unit: 'year', interval_count: 1, next_index: 1, end_date: null };
+  expect(subscriptionStatus({ billing: 'monthly', amount: 999 }, rule, '2026-12-08')).toMatchObject({ active: true, monthly: 100, due: '2027-03-01' });
+});

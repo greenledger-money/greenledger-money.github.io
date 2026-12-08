@@ -470,6 +470,11 @@ export function LedgerProvider({ backend, user, children }) {
         saved = await updateRow('recurring_rules', original.id, row);
       } else saved = (await insertRows('recurring_rules', [row]))[0];
       await syncRecurring({ ...T(), recurring_rules: [saved] });
+      // 標成訂閱的：名稱、金額、帳戶、分類跟著固定收支走
+      for (const s of T().subscriptions.filter((x) => x.recurring_id === saved.id)) {
+        await updateRow('subscriptions', s.id, { name: saved.name.slice(0, 40), amount: saved.amount, account_id: saved.account_id, category_id: saved.category_id ?? s.category_id, end_date: saved.end_date ?? null });
+      }
+      if (form.subscription !== undefined && saved.type === 'expense') await setRecurringSubscription(saved, !!form.subscription);
       return saved;
     }
 
@@ -727,6 +732,20 @@ export function LedgerProvider({ backend, user, children }) {
       return updateRow('subscriptions', sub.id, { amount: next.amount, period_months: m, end_date: renewedEnd(sub, date, m) });
     }
 
+    /** 固定收支標成訂閱／取消標記（取消只拿掉訂閱，固定收支照舊） */
+    async function setRecurringSubscription(rule, on) {
+      const linked = T().subscriptions.filter((s) => s.recurring_id === rule.id);
+      if (on && !linked.length) {
+        if (rule.type !== 'expense') throw new Error('只有支出的固定收支可以當訂閱');
+        return (await insertRows('subscriptions', [{
+          name: rule.name.slice(0, 40), billing: 'monthly', amount: rule.amount, period_months: 1, account_id: rule.account_id,
+          category_id: rule.category_id, recurring_id: rule.id, start_date: rule.start_date, end_date: rule.end_date ?? null, note: '',
+        }]))[0];
+      }
+      if (!on && linked.length) await removeRows('subscriptions', linked.map((s) => s.id));
+      return null;
+    }
+
     /** 刪除訂閱：已記的帳不動；每月扣款的固定收支一起刪（還沒確認的待確認項目也會刪） */
     async function deleteSubscription(sub) {
       await removeRows('subscriptions', [sub.id]);
@@ -734,7 +753,7 @@ export function LedgerProvider({ backend, user, children }) {
     }
 
     return {
-      saveSubscription, stopSubscription, restartSubscription, renewSubscription, deleteSubscription,
+      saveSubscription, setRecurringSubscription, stopSubscription, restartSubscription, renewSubscription, deleteSubscription,
       applyBrokerPending,
       setCategoryException, pastNotException,
       saveTxn, deleteTxn, saveAccount, saveCategory, saveTemplate, useInstantTemplate, saveRecurring,

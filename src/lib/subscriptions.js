@@ -2,6 +2,14 @@
 import { addMonthsClamped, addDays } from './dates.js';
 import { nextDate } from './recurring.js';
 
+/** 固定收支換算成每月多少：每年扣 1200 → 100；每 3 個月 300 → 100；每週 100 → 約 433 */
+export function monthlyOf(rule) {
+  const amt = Number(rule.amount) || 0;
+  const n = Math.max(1, Number(rule.interval_count) || 1);
+  const perMonth = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 }[rule.interval_unit] ?? 1;
+  return Math.round((amt * perMonth / n) * 100) / 100;
+}
+
 /** 一次付 N 個月：從 start 起算的到期日（最後一天） */
 export const prepaidEnd = (start, months) => addDays(addMonthsClamped(start, months), -1);
 
@@ -22,10 +30,10 @@ export function subscriptionStatus(sub, rule, today) {
     const monthly = Math.round((Number(sub.amount) / Math.max(1, Number(sub.period_months) || 1)) * 100) / 100;
     return { active, monthly, due: sub.end_date, daysLeft: days(sub.end_date), label: active ? '到期' : '已到期' };
   }
-  // 停訂日之後就沒有下一次扣款 → 算已停（停訂日設在未來的話，扣完最後一次才算停）
+  // 定期扣款：狀態完全看背後的固定收支（停訂＝固定收支有結束日，之後沒有下一次扣款）
   const next = rule && rule.active ? nextDate(rule) : null;
-  const active = !!next && (!sub.end_date || sub.end_date >= today);
-  return { active, monthly: Number(sub.amount), due: next, daysLeft: days(next), label: active ? '下次扣款' : '已停' };
+  const active = !!next;
+  return { active, monthly: rule ? monthlyOf(rule) : Number(sub.amount), due: next, daysLeft: days(next), label: active ? '下次扣款' : '已停' };
 }
 
 /** 一次付的訂閱：快到期（7 天內，含今天）而且還沒續訂 */
