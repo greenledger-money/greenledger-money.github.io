@@ -1,7 +1,7 @@
 // 記一筆（新增／修改）：支出、收入、轉帳；內建計算機鍵盤；分帳；轉帳手續費；外幣自動帶匯率
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Cute, Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, go, useAction, usePink, useUI } from './kit.jsx';
+import { Cute, Field, Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, go, useAction, usePink, useUI } from './kit.jsx';
 import { AccountSelect, CategoryPicker } from './pickers.jsx';
 import { evaluate, hasOperator, press } from '../lib/calc.js';
 import { fmt, round2 } from '../lib/money.js';
@@ -39,6 +39,39 @@ export function Keypad({ onKey, onDone }) {
   );
 }
 
+/** 在記一筆裡新增分類：名稱＋放在哪一層（預設是正在看的那層或剛選的分類） */
+function AddCategorySheet({ kind, defaultParent, onClose, onAdded }) {
+  const { data, actions } = useLedger();
+  const [run, busy] = useAction();
+  const [name, setName] = useState('');
+  const [parent, setParent] = useState(defaultParent ?? '');
+  const [err, setErr] = useState('');
+  const opts = [];
+  const walk = (n) => { if (n.archived) return; if (data.tree.depth(n.id) < 3) opts.push(n); n.children.forEach(walk); };
+  (data.tree.roots[kind] ?? []).forEach(walk);
+  async function save() {
+    const draft = { name: name.trim(), kind, parent_id: parent || null };
+    const e = validateCategory(data.tree, draft);
+    if (e) { setErr(e); return; }
+    const saved = await run(() => actions.saveCategory(draft), '已新增分類');
+    if (saved?.id) onAdded(saved.id);
+  }
+  return (
+    <Sheet title={kind === 'income' ? '新增收入分類' : '新增支出分類'} onClose={onClose} onSave={save} saving={busy} saveLabel="新增">
+      <div className="form">
+        <Field label="名稱"><input className="input" autoFocus maxLength={30} value={name} placeholder="例如：電影" onChange={(e) => { setName(e.target.value); setErr(''); }} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /></Field>
+        <Field label="放在">
+          <select className="input" value={parent} onChange={(e) => { setParent(e.target.value); setErr(''); }}>
+            <option value="">主分類（最上層）</option>
+            {opts.map((n) => <option key={n.id} value={n.id}>{data.tree.path(n.id)} 底下</option>)}
+          </select>
+        </Field>
+        {err && <div className="error">{err}</div>}
+      </div>
+    </Sheet>
+  );
+}
+
 function MiniAmount({ label, expr, active, onFocus, currency, placeholder = '0' }) {
   const v = evaluate(expr);
   return (
@@ -51,7 +84,7 @@ function MiniAmount({ label, expr, active, onFocus, currency, placeholder = '0' 
 
 export default function EntrySheet({ original, initial = {}, onClose }) {
   const { data, actions } = useLedger();
-  const { confirm, toast, openEntry, prompt } = useUI();
+  const { confirm, toast, openEntry } = useUI();
   const [run, busy] = useAction();
   const { accById, settings } = data;
   const feeChild = original ? data.transactions.find((t) => t.parent_id === original.id) : null;
@@ -111,6 +144,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [catTab, setCatTab] = useState('recent');
   const [drill, setDrill] = useState(null);
   const [padOpen, setPadOpen] = useState(true);
+  const [addCat, setAddCat] = useState(null); // 新增分類視窗：{ parent }
 
   const acc = accById.get(accountId);
   const toAcc = accById.get(toAccountId);
@@ -422,19 +456,10 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     const drillNode = drill && data.tree.byId.get(drill)?.kind === kind ? data.tree.byId.get(drill) : null;
     const inChain = (n) => chain.some((c) => c.id === n.id);
     const pick = (id) => { setCategoryId(id); if (alwaysExc(id)) setIsException(true); setError(''); };
-    // 在格子裡直接新增分類（全部：加在目前這一層；常用：加成主分類），新增完自動選它
-    const addCategory = async (parentId) => {
-      const parent = parentId ? data.tree.byId.get(parentId) : null;
-      const name = await prompt(parent ? `在「${parent.name}」底下新增分類` : `新增${kind === 'income' ? '收入' : '支出'}分類`, { ok: '新增', placeholder: '分類名稱' });
-      if (name == null) return;
-      const draft = { name: name.trim(), kind, parent_id: parentId ?? null };
-      const e = validateCategory(data.tree, draft);
-      if (e) { toast(e); return; }
-      const saved = await run(() => actions.saveCategory(draft), '已新增分類');
-      if (saved?.id) pick(saved.id);
-    };
+    // 新增分類：預設放在正在看的那層；在主分類那層、而且剛選了一個主分類時，預設放在它底下
+    const addParent = drillNode ? drillNode.id : (chain[0] && data.tree.depth(chain[0].id) < 3 ? chain[0].id : null);
     const addBtn = (parentId) => (
-      <button key="add" type="button" className="pe-cat add" onClick={() => addCategory(parentId)}>
+      <button key="add" type="button" className="pe-cat add" onClick={() => setAddCat({ parent: parentId })}>
         <span className="pe-addicon" aria-hidden="true">＋</span>
         <span>新增分類</span>
       </button>
@@ -480,7 +505,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             ctab === 'recent' ? (
               <>
                 <p className="pe-hint"><Cute name="sparkle" />照你最常記的分類排</p>
-                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}{addBtn(null)}</div>
+                <div className="pe-grid">{recent.map((n) => catBtn(n, { label: n.name, onTap: () => pick(n.id), sel: categoryId === n.id }))}{addBtn(addParent)}</div>
               </>
             ) : (
               <>
@@ -496,7 +521,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
                     onTap: () => { if (hasKids(n)) { setDrill(n.id); setCatTab('all'); } else pick(n.id); },
                     sel: inChain(n), more: hasKids(n),
                   }))}
-                  {(!drillNode || data.tree.depth(drillNode.id) < 3) && addBtn(drillNode?.id ?? null)}
+                  {(!drillNode || data.tree.depth(drillNode.id) < 3) && addBtn(addParent)}
                 </div>
               </>
             )
@@ -545,6 +570,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           )}
         </div>
 
+        {addCat && <AddCategorySheet kind={kind} defaultParent={addCat.parent} onClose={() => setAddCat(null)} onAdded={(id) => { setAddCat(null); pick(id); const p = data.tree.byId.get(addCat.parent); if (p) { setDrill(p.id); setCatTab('all'); } }} />}
         <div className={`pe-pad ${padOpen ? '' : 'closed'}`}>
           <button type="button" className="pe-handle" aria-label={padOpen ? '收起計算機' : '打開計算機'} aria-expanded={padOpen} onClick={() => setPadOpen(!padOpen)}><Icon name={padOpen ? 'down' : 'up'} /></button>
           {error && <div className="pe-err" role="alert">{error}</div>}
