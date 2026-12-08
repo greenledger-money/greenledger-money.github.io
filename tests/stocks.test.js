@@ -52,7 +52,7 @@ test('訂閱：到期日、每月換算、快到期提醒、停訂', async () =>
   expect(subscriptionStatus(pre, null, '2027-01-01').active).toBe(false);
   expect(expiringSoon([pre], '2026-12-24').length).toBe(1);
   expect(expiringSoon([pre], '2026-12-20').length).toBe(0);
-  const rule = { active: true, start_date: '2026-11-05', interval_unit: 'month', interval_count: 1, next_index: 2, end_date: null };
+  const rule = { active: true, amount: 390, start_date: '2026-11-05', interval_unit: 'month', interval_count: 1, next_index: 2, end_date: null };
   const mon = { billing: 'monthly', amount: 390, recurring_id: 'r', end_date: null };
   expect(subscriptionStatus(mon, rule, '2026-12-08')).toMatchObject({ active: true, monthly: 390, due: '2027-01-05' });
   expect(subscriptionStatus({ ...mon, end_date: '2026-12-01' }, { ...rule, end_date: '2026-12-01' }, '2026-12-08').active).toBe(false);
