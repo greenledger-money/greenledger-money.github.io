@@ -481,11 +481,8 @@ button.card.goal { display: grid; gap: 8px; width: 100%; border: 0; text-align: 
 .pink-fab:active { transform: scale(.95); }
 
 /* 粉紅色塊（首頁、錢包） */
-.pk-hero { position: relative; overflow: hidden; color: #fff; background: linear-gradient(160deg, #f278aa, #ef5d96 60%);
+.pk-hero { position: relative; color: #fff; background: var(--pk);
   padding: calc(env(safe-area-inset-top) + 6px) 14px 44px; }
-.pk-hero::before { content: ''; position: absolute; width: 150vw; height: 150vw; max-width: 900px; max-height: 900px; left: 50%; top: 22%; transform: translateX(-50%);
-  border-radius: 50%; border: 1px solid rgba(255, 255, 255, .16); pointer-events: none; }
-.pk-hero::after { content: ''; position: absolute; width: 90px; height: 90px; right: 28%; top: 10px; border-radius: 50%; background: rgba(255, 255, 255, .08); pointer-events: none; }
 .pk-hero > * { position: relative; z-index: 1; }
 .pk-hero h1 { margin: 8px 6px 12px; font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: .08em; }
 .pk-hero h1 small { font-size: 12px; opacity: .8; margin-left: 4px; }
