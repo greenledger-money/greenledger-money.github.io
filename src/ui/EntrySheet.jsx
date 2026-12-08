@@ -124,7 +124,9 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const changeType = (t) => {
     setType(t); setError('');
     if (t !== 'transfer' && data.tree.byId.get(categoryId)?.kind !== t) setCategoryId(lastCat(t));
-    if (t !== 'expense') { setSplit(false); setActive((a) => (a === 'mine' ? null : a)); }
+    if (t !== 'expense') setSplit(false);
+    // 計算機停在這個類型沒有的欄位（例如轉帳的手續費）就回到金額
+    setActive((a) => ((a === 'mine' && t !== 'expense') || ((a === 'fee' || a === 'to_amount') && t !== 'transfer') || (a === 'twd' && t === 'transfer') ? null : a));
   };
 
   // 外幣：自動帶當天匯率（當天沒有就用最近一天），可以手動改
