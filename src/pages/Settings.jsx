@@ -1,4 +1,5 @@
 // 匯出 CSV、設定（Passkey、預設值、刪除帳號）、隱私權政策
+import { CLASSIC_COLORS, GIRLY_COLORS, appearanceOf } from '../lib/themes.js';
 import { useEffect, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Field, Group, Icon, Item, Page, Section, Seg, Toggle, back, downloadText, useAction, useUI, Tile } from '../ui/kit.jsx';
@@ -192,6 +193,7 @@ export function Settings() {
   const [del, setDel] = useState('');
   const s = data.settings;
   const upd = (patch) => run(() => actions.updateSettings(patch));
+  const look = appearanceOf(s);
 
   async function deleteAccount() {
     if (del !== '刪除') { toast('請輸入「刪除」兩個字確認'); return; }
@@ -213,7 +215,28 @@ export function Settings() {
       )}
       <Section title="外觀">
         <div className="card form">
-          <Seg label="外觀" value={s.theme} onChange={(v) => upd({ theme: v })} options={[{ value: 'system', label: '跟著手機' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }, { value: 'pink', label: '粉紅' }]} />
+          <Group label="風格">
+            <Seg label="風格" value={look.girly ? 'girly' : 'classic'} options={[{ value: 'classic', label: '經典風' }, { value: 'girly', label: '少女風' }]}
+              onChange={(v) => {
+                if (v === 'girly' && !look.girly) upd({ theme: 'pink', lastMode: s.theme });
+                if (v === 'classic' && look.girly) upd({ theme: ['light', 'dark'].includes(s.lastMode) ? s.lastMode : 'system' });
+              }} />
+          </Group>
+          <Group label="顏色">
+            <div className="swatches">
+              {(look.girly ? GIRLY_COLORS : CLASSIC_COLORS).map((c) => (
+                <button key={c.key} type="button" className="swatch" aria-pressed={look.accent === c.key} style={{ '--sw': c.swatch }}
+                  onClick={() => upd({ [look.girly ? 'accentGirly' : 'accentClassic']: c.key })}>
+                  <i aria-hidden="true" />{c.label}
+                </button>
+              ))}
+            </div>
+          </Group>
+          {!look.girly && (
+            <Group label="深淺">
+              <Seg label="深淺" value={look.mode} onChange={(v) => upd({ theme: v })} options={[{ value: 'system', label: '跟著手機' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }]} />
+            </Group>
+          )}
         </div>
       </Section>
       <Section title="記帳">

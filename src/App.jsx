@@ -24,9 +24,11 @@ import { createLocalBackend } from './data/local.js';
 import { createSupabaseBackend } from './data/supabase.js';
 import { seedDemo } from './data/sample.js';
 import { hasSupabase, SUPABASE } from './config.js';
+import { appearanceOf, statusBarColor } from './lib/themes.js';
 
 const MODE_KEY = 'ledger.mode';
 const THEME_KEY = 'ledger.theme';
+const ACCENT_KEY = 'ledger.accent';
 // 粉紅主題用 justfont 的「粉圓」圓體（Google Fonts，OFL 授權）；只在選粉紅時才下載
 function loadPinkFont() {
   if (document.getElementById('pink-font')) return;
@@ -39,8 +41,9 @@ try {
   const t = localStorage.getItem(THEME_KEY);
   if (t && t !== 'system') document.documentElement.dataset.theme = t;
   if (t === 'pink') loadPinkFont();
+  const ac = localStorage.getItem(ACCENT_KEY);
+  if (ac) document.documentElement.dataset.accent = ac;
 } catch { /* ignore */ }
-const THEME_COLOR = { pink: '#f0609a' };
 const LAST_USER = 'ledger.lastUser';
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -76,19 +79,22 @@ const TAB_OF = { budget: 'more', rcat: 'reports', rtx: 'reports', account: 'acco
 function Shell({ openEntry }) {
   const { status, data, actions, backend } = useLedger();
   const route = useRoute();
-  const theme = data?.settings.theme ?? 'system';
-  const pink = theme === 'pink';
+  const look = appearanceOf(data?.settings);
+  const theme = look.girly ? 'pink' : look.mode;
+  const pink = look.girly;
   useEffect(() => {
     if (theme === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
     store.set(THEME_KEY, theme === 'system' ? null : theme);
     if (theme === 'pink') loadPinkFont();
+    document.documentElement.dataset.accent = look.accent;
+    store.set(ACCENT_KEY, look.accent);
     // 手機最上面狀態列的顏色
     document.querySelectorAll('meta[name=theme-color]').forEach((meta) => {
       if (!meta.dataset.orig) meta.dataset.orig = meta.content;
-      meta.content = THEME_COLOR[theme] ?? meta.dataset.orig;
+      meta.content = statusBarColor(look) ?? meta.dataset.orig;
     });
-  }, [theme]);
+  }, [theme, look.accent]); // eslint-disable-line react-hooks/exhaustive-deps
   if (status.loading && !data) return <div className="auth"><p className="center muted">載入中…</p></div>;
   if (status.error && !data) {
     return (
@@ -182,7 +188,7 @@ function Shell({ openEntry }) {
 /** 把「是不是粉紅主題」傳給所有元件（Tile 會換成彩色圖示） */
 function ThemeBridge({ children }) {
   const { data } = useLedger();
-  return <PinkProvider value={data?.settings.theme === 'pink'}>{children}</PinkProvider>;
+  return <PinkProvider value={appearanceOf(data?.settings).girly}>{children}</PinkProvider>;
 }
 
 function SignedIn({ backend, user }) {
