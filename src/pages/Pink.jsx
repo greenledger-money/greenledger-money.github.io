@@ -1,10 +1,10 @@
 // 粉紅主題的首頁（記帳本）、錢包、更多。功能跟原本的頁面一樣，只換版面。
 import { useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Cute, Icon, Item, MoveButtons, Money, go, useAction, accountIcon, categoryIcon } from '../ui/kit.jsx';
+import { Cute, Icon, Item, MoveButtons, Money, go, useAction, accountIcon } from '../ui/kit.jsx';
 import { TxnList } from '../ui/TxnList.jsx';
 import { BudgetCard } from './Budget.jsx';
-import { HomeNotices, PendingList, WorthCard, useTemplates } from './Home.jsx';
+import { HomeNotices, PendingList, WorthCard } from './Home.jsx';
 import { AccountSheet, GoalsStrip } from './Accounts.jsx';
 import { useMoreLinks } from './Manage.jsx';
 import { counts, twdOf, accountTypeLabel, orderedTypes } from '../lib/ledger.js';
@@ -95,8 +95,7 @@ export function PinkHome() {
   const setMode = (v) => { setModeRaw(v); remember.set('pinkHomeMode', v); };
   const incExc = data.settings.includeExceptions !== false;
   const daily = useDaily(month, incExc);
-  const { homeShowWorth, homeShowTemplates, homeShowBudget } = data.settings;
-  const tpl = useTemplates();
+  const { homeShowWorth, homeShowBudget } = data.settings;
 
   let income = 0; let expense = 0;
   for (const x of daily.values()) { income += x.inc; expense += x.exp; }
@@ -121,18 +120,6 @@ export function PinkHome() {
           </div>
         </div>
         <h1>{APP.name}{user.demo && <small>（試用）</small>}</h1>
-        {homeShowTemplates && (
-          <div className="pk-shelf" aria-label="範本">
-            {tpl.sorted.map((t) => (
-              <button key={t.id} type="button" className="pk-shelf-item" disabled={tpl.busy} onClick={() => tpl.use(t)}>
-                <Cute name={t.type === 'transfer' ? 'swap' : categoryIcon(data.tree, t.category_id)} /><span>{t.mode === 'instant' ? '⚡︎' : ''}{t.name}</span>
-              </button>
-            ))}
-            <button type="button" className="pk-shelf-item add" onClick={() => go('templates')}>
-              <span className="plus" aria-hidden="true">＋</span><span>{tpl.sorted.length ? '管理範本' : '新增範本'}</span>
-            </button>
-          </div>
-        )}
       </header>
 
       <main className="pk-body">
