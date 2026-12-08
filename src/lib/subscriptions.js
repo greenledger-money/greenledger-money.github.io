@@ -1,10 +1,10 @@
 // 訂閱：每月扣款（背後是一個固定收支）或一次付好幾個月（記一筆平攤）
 import { addMonthsClamped, addDays } from './dates.js';
-import { nextDate } from './recurring.js';
+import { nextDate, splitMine } from './recurring.js';
 
-/** 固定收支換算成每月多少：每年扣 1200 → 100；每 3 個月 300 → 100；每週 100 → 約 433 */
+/** 固定收支換算成每月多少（有分帳的只算自己出的）：每年扣 1200 → 100；每 3 個月 300 → 100；每週 100 → 約 433 */
 export function monthlyOf(rule) {
-  const amt = Number(rule.amount) || 0;
+  const amt = rule.split ? splitMine(rule.amount, rule.split) : Number(rule.amount) || 0;
   const n = Math.max(1, Number(rule.interval_count) || 1);
   const perMonth = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 }[rule.interval_unit] ?? 1;
   return Math.round((amt * perMonth / n) * 100) / 100;

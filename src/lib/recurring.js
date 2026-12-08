@@ -51,3 +51,18 @@ export function splitMine(amount, split) {
   }
   return Math.min(total, Math.max(0, Number(split.mine) || 0));
 }
+
+/**
+ * 改了起始日或週期之後，下一次從第幾次開始：
+ * 已經確認／跳過的那幾天之後、而且不早於今天（改日期不會補產生過去的期數）
+ */
+export function rescheduleIndex(rule, handledDates, today) {
+  const last = handledDates.reduce((m, d) => (d > m ? d : m), '');
+  let k = 0;
+  while (k < 10000) {
+    const date = occurrenceDate(rule, k);
+    if (date > last && date >= today) break;
+    k++;
+  }
+  return k;
+}

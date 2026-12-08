@@ -64,14 +64,14 @@ export function PendingList() {
               : rule?.name ?? '固定收支';
           const sub = p.source === 'broker' ? `券商成交 · ${p.payload?.shares ?? '?'} 股 @ ${p.payload?.price ?? '?'}`
             : p.source === 'shortcut' ? `捷徑${p.payload?.category ? ` · ${p.payload.category}（找不到這個分類）` : ''}`
-              : `${describe(rule)} · ${acc?.name ?? ''}`;
+              : `${describe(rule)}${rule?.split ? ` · 分帳 · 總額 ${fmt(rule.amount)}` : ''} · ${acc?.name ?? ''}`;
           return (
             <div key={p.id} className="item" style={{ flexWrap: 'wrap' }}>
               <div className="main">
                 <div className="title">{title}</div>
                 <div className="sub">{dayLabel(p.due_date)}{p.due_date < today ? '（已過）' : ''} · {sub}</div>
               </div>
-              {rule && <Money value={rule.amount} currency={acc?.currency} tone={rule.type === 'expense' ? 'expense' : rule.type === 'income' ? 'income' : ''} />}
+              {rule && <Money value={rule.split && rule.type === 'expense' ? splitMine(rule.amount, rule.split) : rule.amount} currency={acc?.currency} tone={rule.type === 'expense' ? 'expense' : rule.type === 'income' ? 'income' : ''} />}
               {inbox && <Money value={p.payload?.amount} currency={p.payload?.currency ?? 'TWD'} tone={p.payload?.type === 'income' ? 'income' : 'expense'} />}
               <div className="row-flex" style={{ width: '100%', justifyContent: 'flex-end' }}>
                 <button className="btn small" onClick={() => skip(p)} disabled={busy}>跳過</button>

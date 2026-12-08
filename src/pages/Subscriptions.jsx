@@ -4,7 +4,7 @@ import { useLedger } from '../store.jsx';
 import { Empty, Field, Item, Page, Section, Seg, Sheet, Toggle, back, useAction, useUI } from '../ui/kit.jsx';
 import { AccountSelect, CategoryButton } from '../ui/pickers.jsx';
 import { subscriptionStatus, prepaidEnd, renewedEnd, monthlyOf } from '../lib/subscriptions.js';
-import { describe } from '../lib/recurring.js';
+import { describe, splitMine } from '../lib/recurring.js';
 import { dayLabel, todayStr } from '../lib/dates.js';
 import { fmt } from '../lib/money.js';
 
@@ -139,7 +139,7 @@ export default function Subscriptions() {
         <button type="button" className="main" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', font: 'inherit', color: 'inherit' }} onClick={() => setSheet({ kind: 'edit', sub: s })}>
           <div className="title">{s.name}</div>
           <div className={`sub ${soon ? 'expense' : ''}`}>{when}</div>
-          <div className="sub">{s.billing === 'prepaid' ? `一次 ${fmt(s.amount)}／${s.period_months} 個月` : rule ? `${describe(rule)} ${fmt(rule.amount)}` : '每月扣款'} · {acc?.name ?? ''}</div>
+          <div className="sub">{s.billing === 'prepaid' ? `一次 ${fmt(s.amount)}／${s.period_months} 個月` : rule ? `${describe(rule)} ${fmt(rule.amount)}${rule.split ? `，我出 ${fmt(splitMine(rule.amount, rule.split))}` : ''}` : '每月扣款'} · {acc?.name ?? ''}</div>
         </button>
         <div className="value"><span className="num">{fmt(st.monthly)}</span><span className="small muted">每月</span></div>
         <div className="row-flex" style={{ width: '100%', justifyContent: 'flex-end' }}>

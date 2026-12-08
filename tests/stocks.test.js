@@ -74,3 +74,22 @@ test('固定收支換算每月', async () => {
   const rule = { active: true, amount: 1200, start_date: '2026-03-01', interval_unit: 'year', interval_count: 1, next_index: 1, end_date: null };
   expect(subscriptionStatus({ billing: 'monthly', amount: 999 }, rule, '2026-12-08')).toMatchObject({ active: true, monthly: 100, due: '2027-03-01' });
 });
+
+test('固定收支改日期：不補過去、接在已確認之後', async () => {
+  const { rescheduleIndex, occurrenceDate } = await import('../src/lib/recurring.js');
+  const rule = (start) => ({ start_date: start, interval_unit: 'month', interval_count: 1 });
+  // 泡泡：起始日改成 12/16 → 第一次就是 12/16
+  expect(occurrenceDate(rule('2026-12-16'), rescheduleIndex(rule('2026-12-16'), [], '2026-12-08'))).toBe('2026-12-16');
+  // Yt：起始日改回 11/26 → 不補 11/26，下次 12/26
+  expect(occurrenceDate(rule('2026-11-26'), rescheduleIndex(rule('2026-11-26'), [], '2026-12-08'))).toBe('2026-12-26');
+  // 已經確認過 1/26 → 從 2/26 開始
+  expect(occurrenceDate(rule('2026-11-26'), rescheduleIndex(rule('2026-11-26'), ['2027-01-26'], '2026-12-08'))).toBe('2027-02-26');
+  // 今天剛好是扣款日 → 包含今天
+  expect(occurrenceDate(rule('2026-11-08'), rescheduleIndex(rule('2026-11-08'), [], '2026-12-08'))).toBe('2026-12-08');
+});
+
+test('訂閱有分帳：每月只算自己出的', async () => {
+  const { monthlyOf } = await import('../src/lib/subscriptions.js');
+  expect(monthlyOf({ amount: 630, interval_unit: 'month', interval_count: 1, split: { mode: 'fixed', mine: 285 } })).toBe(285);
+  expect(monthlyOf({ amount: 1200, interval_unit: 'year', interval_count: 1, split: { mode: 'equal', people: 4 } })).toBe(25);
+});

@@ -9,7 +9,7 @@ import { buildTree } from './lib/categories.js';
 import { makeFx } from './lib/fx.js';
 import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, expandSpread, uid } from './lib/ledger.js';
 import { runFifo, makePriceBook, valuePositions, stockValueByAccount, tradeNetAmount, realizedTxnPlan, botTradeForm } from './lib/stocks.js';
-import { dueOccurrences, occurrenceDate, splitMine } from './lib/recurring.js';
+import { dueOccurrences, rescheduleIndex, splitMine } from './lib/recurring.js';
 import { prepaidEnd, renewedEnd } from './lib/subscriptions.js';
 import { DEFAULT_SETTINGS, defaultAccountRows, defaultCategoryRows, missingSystemRows } from './lib/defaults.js';
 import { CURRENCIES, round2 } from './lib/money.js';
@@ -457,15 +457,15 @@ export function LedgerProvider({ backend, user, children }) {
       };
       let saved;
       if (original) {
-        // 改了起始日或週期：從「已產生過的最後一天」之後繼續，已產生的項目不動
+        // 改了起始日或週期：還沒確認的待確認是照舊日期產生的，刪掉；
+        // 之後從「已確認／跳過的最後一天」之後、而且不早於今天的那一次重新開始
         const changed = original.start_date !== row.start_date || original.interval_unit !== row.interval_unit
           || Number(original.interval_count) !== row.interval_count;
         if (changed) {
-          const lastDue = T().pending_items.filter((p) => p.recurring_id === original.id)
-            .reduce((m, p) => (p.due_date > m ? p.due_date : m), '');
-          let k = 0;
-          while (lastDue && occurrenceDate(row, k) <= lastDue && k < 10000) k++;
-          row.next_index = k;
+          const items = T().pending_items.filter((p) => p.recurring_id === original.id);
+          const stale = items.filter((p) => p.status === 'pending').map((p) => p.id);
+          if (stale.length) await removeRows('pending_items', stale);
+          row.next_index = rescheduleIndex(row, items.filter((p) => p.status !== 'pending').map((p) => p.due_date), todayStr());
         }
         saved = await updateRow('recurring_rules', original.id, row);
       } else saved = (await insertRows('recurring_rules', [row]))[0];
