@@ -82,8 +82,8 @@ describe('app 內讀備份檔', async () => {
     expect(await openBackupFile(bytes, async () => null)).toBe(null);
   });
   test('不是備份檔會說清楚', async () => {
-    await expect(openBackupFile(new TextEncoder().encode('{"a":1}'), null)).rejects.toThrow('不是小綠記帳');
-    await expect(openBackupFile(new TextEncoder().encode('hello'), null)).rejects.toThrow('不是小綠記帳');
+    await expect(openBackupFile(new TextEncoder().encode('{"a":1}'), null)).rejects.toThrow('不是 Mountney');
+    await expect(openBackupFile(new TextEncoder().encode('hello'), null)).rejects.toThrow('不是 Mountney');
   });
   test('自己的帳號在備份裡就用自己的', () => {
     expect(backupSummary(full, U2).user).toBe(U1); // U2 沒有帳戶 → 用交易最多的
