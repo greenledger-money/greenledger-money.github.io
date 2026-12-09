@@ -16,7 +16,7 @@ function useReportState() {
   const { data } = useLedger();
   const [, force] = useState(0);
   if (RS.period == null) RS.period = data.settings.reportPeriod;
-  if (RS.incl == null) RS.incl = data.settings.includeExceptions;
+  if (RS.incl == null || !data.useExc) RS.incl = data.useExc ? data.settings.includeExceptions : true;
   const set = (patch) => { Object.assign(RS, patch); force((x) => x + 1); };
   const range = RS.period === 'month' ? monthRange(RS.month) : { from: new Date(RS.year, 0, 1), to: new Date(RS.year + 1, 0, 1) };
   const label = RS.period === 'month' ? monthLabel(RS.month) : `${RS.year} 年`;
@@ -26,6 +26,8 @@ function useReportState() {
 const EXC = [{ value: 'no', label: '不含例外' }, { value: 'yes', label: '含例外' }, { value: 'only', label: '只看例外' }];
 const excOf = (incl) => (incl === 'only' ? 'only' : incl ? 'yes' : 'no');
 function ExceptionBar({ rs, set }) {
+  const { data } = useLedger();
+  if (!data.useExc) return null;
   return <Seg value={excOf(rs.incl)} onChange={(v) => set({ incl: v === 'only' ? 'only' : v === 'yes' })} options={EXC} />;
 }
 
@@ -52,7 +54,7 @@ function FilteredOut({ info, incl, set, node }) {
   const [run, busy] = useAction();
   if (!info) return null;
   // 同一個分類有的標例外、有的沒標：可以一鍵把整個分類設成「一律算例外」
-  const canFix = node && node.kind === 'expense' && !exceptionSource(data.tree, node.id, data.settings.exceptionCats);
+  const canFix = data.useExc && node && node.kind === 'expense' && !exceptionSource(data.tree, node.id, data.settings.exceptionCats);
   async function fixAll() {
     const n = actions.pastNotException(node.id).length;
     if (!(await confirm(`把「${node.name}」設成一律算例外？\n過去 ${n} 筆沒勾例外的也會一起改，以後記到這個分類會自動勾例外。`, { ok: '設成例外' }))) return;

@@ -148,7 +148,7 @@ export function guessAdvance(c) {
  * 產生要寫入的交易。
  * accountOf(name) → 帳戶物件（含 id、currency）
  * categoryOf(key) → 分類 id
- * advanceOf(key)  → 'lend' | 'repay' | null（代墊類分類改記成「朋友欠我」轉帳）
+ * advanceOf(key)  → 'lend' | 'repay' | null（代墊類分類改記成「應收款」轉帳）
  * rateFor(account, date) → 外幣帳戶的匯率（CW 的金額都是當台幣記的，要換回外幣）
  */
 export function buildImport({ items, accountOf, categoryOf, advanceOf, friendsOwe, feeCategoryId, rateFor, source = 'cw_import' }) {

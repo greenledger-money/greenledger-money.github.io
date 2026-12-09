@@ -42,7 +42,7 @@ create table public.accounts (
   sort_order      int not null default 0,
   icon            text check (icon is null or icon ~ '^[A-Za-z0-9]{1,24}$'),   -- 自己選的圖示，空著就照類型
   foreign_fee_pct numeric(5,2) check (foreign_fee_pct between 0 and 10),         -- 信用卡海外交易手續費 %
-  system_key      text check (system_key in ('friends_owe')),   -- 系統帳戶：「朋友欠我」
+  system_key      text check (system_key in ('friends_owe')),   -- 系統帳戶：「應收款」
   created_at      timestamptz not null default now(),
   unique (id, user_id),
   unique (user_id, name),
@@ -134,7 +134,7 @@ create table public.transactions (
   note            text not null default '' check (length(note) <= 500),
   is_exception    boolean not null default false,
   parent_id       uuid,      -- 轉帳手續費那筆支出 → 指向原本的轉帳（刪轉帳時一起刪）
-  group_id        uuid,      -- 分帳：同一次分帳的「支出」與「轉進朋友欠我」共用
+  group_id        uuid,      -- 分帳：同一次分帳的「支出」與「轉進應收款」共用
   source          text not null default 'manual'
                   check (source in ('manual','template','recurring','split','stock','dividend','cw_import','email','shortcut','1sec_import','moneyplus_import')),
   pending_item_id uuid unique,   -- 從待確認清單確認來的；unique ＝ 同一筆不能確認兩次
@@ -783,3 +783,33 @@ returns text[] language sql immutable as $$
   select array['profiles', 'accounts', 'categories', 'recurring_rules', 'pending_items', 'transactions',
                'stock_trades', 'dividends', 'templates', 'subscriptions', 'manual_prices', 'inbox_tokens'];
 $$;
+
+
+-- ---------- 退款（20261209100000_refund_receivable.sql） ----------
+alter table public.transactions add column if not exists refund_of uuid;
+alter table public.transactions drop constraint if exists transactions_refund_fk;
+alter table public.transactions add constraint transactions_refund_fk
+  foreign key (refund_of, user_id) references public.transactions(id, user_id) on delete cascade;
+alter table public.transactions drop constraint if exists transactions_refund_check;
+alter table public.transactions add constraint transactions_refund_check
+  check (refund_of is null or (type = 'income' and spread_months is null and refund_of <> id));
+create index if not exists transactions_refund on public.transactions (refund_of);
+
+-- 分類類型檢查：退款（收入）要記在支出分類；其他照舊要一致
+-- （這個函式也給範本、固定收支用，它們沒有 refund_of 欄位，所以用 to_jsonb 讀）
+create or replace function public.check_category_kind()
+returns trigger language plpgsql set search_path = '' as $$
+declare k public.category_kind; is_refund boolean;
+begin
+  if new.category_id is not null then
+    select c.kind into k from public.categories c
+     where c.id = new.category_id and c.user_id = new.user_id;
+    is_refund := (to_jsonb(new) ->> 'refund_of') is not null;
+    if found and is_refund and k <> 'expense' then
+      raise exception '退款要記在支出分類' using errcode = 'check_violation';
+    elsif found and not is_refund and k::text <> new.type::text then
+      raise exception '分類的收支類型跟交易不一致' using errcode = 'check_violation';
+    end if;
+  end if;
+  return new;
+end $$;

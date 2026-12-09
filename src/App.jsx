@@ -5,6 +5,7 @@ import { LedgerProvider, useLedger } from './store.jsx';
 import { Cute, Icon, PinkProvider, UIProvider, go, useRoute } from './ui/kit.jsx';
 import { PinkAccounts, PinkHome, PinkMore } from './pages/Pink.jsx';
 import EntrySheet from './ui/EntrySheet.jsx';
+import RefundSheet from './ui/RefundSheet.jsx';
 import Auth, { NewPassword } from './pages/Auth.jsx';
 import Home from './pages/Home.jsx';
 import Accounts, { AccountDetail } from './pages/Accounts.jsx';
@@ -206,7 +207,9 @@ function SignedIn({ backend, user }) {
       <ThemeBridge>
         <UIProvider extra={extra}>
           <Shell openEntry={extra.openEntry} />
-          {entry && <EntrySheet key={entry.key} original={entry.original} initial={entry.initial} onClose={() => setEntry(null)} />}
+          {entry && (entry.refundFor || entry.original?.refund_of
+            ? <RefundSheet key={entry.key} originalId={entry.refundFor?.id} refundId={entry.original?.refund_of ? entry.original.id : null} onClose={() => setEntry(null)} />
+            : <EntrySheet key={entry.key} original={entry.original} initial={entry.initial} onClose={() => setEntry(null)} />)}
           {trade && <TradeSheet original={trade.original} initial={trade.initial} onClose={() => setTrade(null)} />}
         </UIProvider>
       </ThemeBridge>

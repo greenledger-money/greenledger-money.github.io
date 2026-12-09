@@ -34,6 +34,8 @@ const PATHS = {
   shield: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z',
   key: 'M15 7a4 4 0 1 1-3.9 4.9L3 20v-3h3v-3h3l1.1-1.1A4 4 0 0 1 15 7Zm1 1h.01',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm10 3-5-5',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  eyeOff: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 3l18 18',
   trash: 'M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5l3 2',
   split: 'M6 3v6a6 6 0 0 0 6 6 6 6 0 0 1 6 6M18 3v6a6 6 0 0 1-3 5.2M3 6l3-3 3 3m6 0 3-3 3 3',
@@ -262,9 +264,41 @@ export function Item({ title, sub, value, valueSub, onClick, href, left, chevron
   return <div className={`item ${className}`}>{inner}</div>;
 }
 
-export function Money({ value, currency = 'TWD', tone, sign, className = '' }) {
+export function Money({ value, currency = 'TWD', tone, sign, className = '', balance = false }) {
+  const [hide] = useHideBalance();
   const cls = tone === 'auto' ? (value < 0 ? 'expense' : value > 0 ? 'income' : '') : tone ?? '';
+  if (balance && hide) return <span className="num">{MASK}</span>;
   return <span className={`num ${cls} ${className}`}>{fmt(value, currency, { sign })}</span>;
+}
+
+// ---------- 隱藏餘額（眼睛按鈕）：存在這台裝置，所有頁面一起切換 ----------
+const HIDE_KEY = 'ledger.hideBalance';
+const hideSubs = new Set();
+let hideNow = (() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } })();
+export const MASK = '＊＊＊＊';
+export function useHideBalance() {
+  const [h, setH] = useState(hideNow);
+  useEffect(() => { hideSubs.add(setH); setH(hideNow); return () => { hideSubs.delete(setH); }; }, []);
+  const toggle = useCallback(() => {
+    hideNow = !hideNow;
+    try { localStorage.setItem(HIDE_KEY, hideNow ? '1' : '0'); } catch { /* 無痕模式 */ }
+    hideSubs.forEach((f) => f(hideNow));
+  }, []);
+  return [h, toggle];
+}
+/** 餘額文字：隱藏時變成 ＊＊＊＊ */
+export function useBal() {
+  const [hide] = useHideBalance();
+  return (text) => (hide ? MASK : text);
+}
+/** 經典風的眼睛按鈕 */
+export function EyeButton({ className = 'iconbtn' }) {
+  const [hide, toggle] = useHideBalance();
+  return (
+    <button type="button" className={className} aria-pressed={hide} aria-label={hide ? '顯示餘額' : '隱藏餘額'} onClick={toggle}>
+      <Icon name={hide ? 'eyeOff' : 'eye'} />
+    </button>
+  );
 }
 
 export function Empty({ children }) { return <div className="empty">{children}</div>; }

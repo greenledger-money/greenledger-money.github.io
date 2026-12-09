@@ -14,7 +14,7 @@ export function useMoreLinks() {
   const { data, user } = useLedger();
   return [
     ['transactions', 'doc', '明細', ''],
-    ['friends', 'people', '朋友欠款', data.friendsOwe && data.balances.get(data.friendsOwe.id) > 0 ? `還欠 ${Math.round(data.balances.get(data.friendsOwe.id)).toLocaleString()}` : ''],
+    ['friends', 'people', '應收款', data.friendsOwe && data.balances.get(data.friendsOwe.id) > 0 ? `未收 ${Math.round(data.balances.get(data.friendsOwe.id)).toLocaleString()}` : ''],
     ['goals', 'star', '存錢目標', (data.settings.goals ?? []).length ? `${data.settings.goals.length} 個目標` : ''],
     ['year', 'calendar', '年度回顧', ''],
     ['budget', 'wallet', '預算', data.settings.budget?.total ? `每月 ${Number(data.settings.budget.total).toLocaleString()}` : '未設定'],
@@ -174,7 +174,7 @@ function RecurringSheet({ original, onClose }) {
               <Toggle label="訂閱" checked={!!f.subscription} onChange={(v) => setF((x) => ({ ...x, subscription: v }))} /></div>
           )}
           {f.type === 'expense' && (
-            <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">別人的部分記到「朋友欠我」</span>
+            <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">別人的部分記到「應收款」</span>
               <Toggle label="分帳" checked={!!f.split} onChange={(v) => setF((x) => ({ ...x, split: v ? { mode: 'equal', people: 2, mine: '', who: '' } : null }))} /></div>
           )}
         </div>
@@ -187,7 +187,7 @@ function RecurringSheet({ original, onClose }) {
                 : <Field label="我出"><input className="input num" inputMode="decimal" value={f.split.mine ?? ''} onChange={(e) => setSplitField('mine', e.target.value)} /></Field>}
               <Field label="跟誰" hint="選填"><input className="input" value={f.split.who ?? ''} onChange={(e) => setSplitField('who', e.target.value)} placeholder="例如：小明" /></Field>
             </div>
-            {Number(f.amount) > 0 && <p className="small muted" style={{ margin: 0 }}>每期支出 {fmt(splitMine(f.amount, normSplit(f.split)))}，{fmt(Number(f.amount) - splitMine(f.amount, normSplit(f.split)))} 記到「朋友欠我」</p>}
+            {Number(f.amount) > 0 && <p className="small muted" style={{ margin: 0 }}>每期支出 {fmt(splitMine(f.amount, normSplit(f.split)))}，{fmt(Number(f.amount) - splitMine(f.amount, normSplit(f.split)))} 記到「應收款」</p>}
           </div>
         )}
         <Field label="週期">
@@ -281,10 +281,10 @@ function CategorySheet({ original, kind, parentId, onClose }) {
           <IconPicker value={f.icon ?? null} onChange={(v) => setF({ ...f, icon: v })} tone={f.kind === 'income' ? 'income' : ''}
             auto={categoryIcon({ ...data.tree, chain: () => [...(f.parent_id ? data.tree.chain(f.parent_id) : []), { name: f.name, icon: null }] }, 'x')} />
         </Field>
-        {inherited
+        {!data.useExc ? null : inherited
           ? <div className="row-flex"><span className="grow">一律算例外<div className="small muted">跟著上層「{inherited.name}」</div></span><Toggle label="一律算例外" checked disabled onChange={() => {}} /></div>
           : <div className="row-flex"><span className="grow">一律算例外<div className="small muted">記到這個分類（含子分類）自動勾例外</div></span><Toggle label="一律算例外" checked={exc} onChange={setExc} /></div>}
-        {pastCount > 0 && (
+        {data.useExc && pastCount > 0 && (
           <div className="row-flex"><span className="grow">過去 {pastCount} 筆也改成例外</span><Toggle label="過去的也改成例外" checked={applyPast} onChange={setApplyPast} /></div>
         )}
         {original && <div className="row-flex"><span className="grow">封存<div className="small muted">記帳時不再顯示</div></span><Toggle label="封存" checked={f.archived} onChange={(v) => setF({ ...f, archived: v })} /></div>}

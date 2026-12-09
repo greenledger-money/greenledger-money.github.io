@@ -1,8 +1,8 @@
-// 朋友欠款：把「朋友欠我」帳戶的進出按對象（counterparty）分開算
+// 應收款：把「應收款」帳戶的進出按對象（counterparty）分開算
 
 export const NO_NAME = '沒寫名字';
 
-/** 這筆對「朋友欠我」的影響（台幣）：借出去 +、收回來 − */
+/** 這筆對「應收款」的影響（台幣）：借出去 +、收回來 − */
 export function friendDelta(t, foId) {
   if (t.type === 'transfer') {
     if (t.to_account_id === foId) return Number(t.to_amount) * Number(t.to_fx_rate || 1);

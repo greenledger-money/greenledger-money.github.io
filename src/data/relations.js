@@ -53,7 +53,7 @@ export function planDelete(tables, table, idList) {
       const subs = refs(T('subscriptions'), 'category_id', fresh).map((x) => x.id);
       if (subs.length) queue.push(['subscriptions', new Set(subs)]);
     } else if (t === 'transactions') {
-      const kids = refs(T('transactions'), 'parent_id', fresh).map((x) => x.id);
+      const kids = [...refs(T('transactions'), 'parent_id', fresh), ...refs(T('transactions'), 'refund_of', fresh)].map((x) => x.id);
       if (kids.length) queue.push(['transactions', new Set(kids)]);
       const divs = refs(T('dividends'), 'transaction_id', fresh).map((x) => x.id);
       if (divs.length) queue.push(['dividends', new Set(divs)]);

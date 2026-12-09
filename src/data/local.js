@@ -12,7 +12,7 @@ const DEFAULTS = {
   categories: { parent_id: null, archived: false, sort_order: 0, system_key: null },
   transactions: {
     fx_rate: 1, to_account_id: null, to_amount: null, to_fx_rate: null, category_id: null, note: '',
-    is_exception: false, parent_id: null, group_id: null, source: 'manual', pending_item_id: null, spread_months: null,
+    is_exception: false, parent_id: null, group_id: null, source: 'manual', pending_item_id: null, spread_months: null, refund_of: null,
   },
   templates: { mode: 'fill', account_id: null, to_account_id: null, category_id: null, amount: null, note: '', is_exception: false, sort_order: 0 },
   recurring_rules: { to_account_id: null, category_id: null, note: '', interval_count: 1, end_date: null, next_index: 0, active: true, split: null },
@@ -72,7 +72,9 @@ export function createLocalBackend() {
       } else if (full && !row.category_id) fail('請選擇分類');
       if (row.category_id) {
         const c = T('categories').find((x) => x.id === row.category_id);
-        if (c && c.kind !== row.type) fail('分類的收支類型跟交易不一致');
+        if (table === 'transactions' && row.refund_of) {
+          if (row.type !== 'income' || (c && c.kind !== 'expense')) fail('退款要記在支出分類');
+        } else if (c && c.kind !== row.type) fail('分類的收支類型跟交易不一致');
       }
       if (table === 'templates' && row.mode === 'instant' && row.amount == null) fail('一鍵記帳的範本一定要有金額');
     }

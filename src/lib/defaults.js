@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   worthIncludeStocks: true,  // 淨資產要不要算股票市值
   accountTypeOrder: [],      // 帳戶類別（銀行、信用卡…）的順序
   // 報表
+  useExceptions: true,       // 例外系統（關掉就全部當一般收支）
   includeExceptions: true,    // 月報預設「含例外」
   reportPeriod: 'month',      // 報表預設看「月」或「年」
   // 股票
@@ -34,7 +35,7 @@ export const DEFAULT_SETTINGS = {
 
 export const DEFAULT_ACCOUNTS = [
   { name: '現金', type: 'cash', currency: 'TWD', sort_order: 0 },
-  { name: '朋友欠我', type: 'friends_owe', currency: 'TWD', system_key: 'friends_owe', sort_order: 90 },
+  { name: '應收款', type: 'friends_owe', currency: 'TWD', system_key: 'friends_owe', sort_order: 90 },
 ];
 
 // [名稱, 系統代號, 子分類[[名稱, 系統代號]]]
@@ -94,10 +95,10 @@ const SYSTEM_CATEGORIES = [
 export function missingSystemRows(accounts, categories) {
   const plan = { insertAccounts: [], updateAccounts: [], insertCategories: [], updateCategories: [] };
   if (!accounts.some((a) => a.system_key === 'friends_owe')) {
-    const same = accounts.find((a) => a.name === '朋友欠我' && a.type === 'friends_owe' && !a.system_key);
+    const same = accounts.find((a) => (a.name === '應收款' || a.name === '朋友欠我') && a.type === 'friends_owe' && !a.system_key);
     if (same) plan.updateAccounts.push({ id: same.id, patch: { system_key: 'friends_owe' } });
     else {
-      const name = accounts.some((a) => a.name === '朋友欠我') ? '朋友欠我（系統）' : '朋友欠我';
+      const name = accounts.some((a) => a.name === '應收款') ? '應收款（系統）' : '應收款';
       plan.insertAccounts.push({ id: uid(), name, type: 'friends_owe', currency: 'TWD', opening_balance: 0, hidden: false, system_key: 'friends_owe', sort_order: 90 });
     }
   }

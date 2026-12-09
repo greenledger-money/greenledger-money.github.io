@@ -174,7 +174,7 @@ export default function Import() {
             <p style={{ marginTop: 0 }}>選擇 CWMoney 或 Money+ 匯出的檔案（CSV 或 Excel），會自動判斷是哪一個，匯入前先預覽。</p>
             <ul>
               <li>你填各帳戶在原本 App 的<b>目前餘額</b>，程式反推期初餘額</li>
-              <li>代墊類分類（例如「借錢」）可以改記成「朋友欠我」轉帳</li>
+              <li>代墊類分類（例如「借錢」）可以改記成「應收款」轉帳</li>
               <li>CW：三行一組的轉帳還原成一筆；時間統一 00:00</li>
               <li>Money+：保留時間；成員、帳本不匯入</li>
             </ul>
@@ -249,7 +249,7 @@ export default function Import() {
       {step === 3 && (
         <>
           <Section title="步驟 2／3：代墊類分類">
-            <p className="small muted" style={{ margin: '0 4px 8px' }}>代墊的款項會改記為「朋友欠我」轉帳。</p>
+            <p className="small muted" style={{ margin: '0 4px 8px' }}>代墊的款項會改記為「應收款」轉帳。</p>
             <div className="list">
               {plan.categories.map((c) => (
                 <div key={c.key} className="item">
@@ -259,7 +259,7 @@ export default function Import() {
                   </div>
                   <select className="input" style={{ width: 150 }} value={cat[c.key]} onChange={(e) => setCat((s) => ({ ...s, [c.key]: e.target.value }))} aria-label="怎麼記">
                     <option value="normal">一般{c.kind === 'expense' ? '支出' : '收入'}</option>
-                    {c.kind === 'expense' ? <option value="lend">→ 轉進朋友欠我</option> : <option value="repay">朋友欠我 → 還錢</option>}
+                    {c.kind === 'expense' ? <option value="lend">→ 轉進應收款</option> : <option value="repay">應收款 → 收回</option>}
                   </select>
                 </div>
               ))}

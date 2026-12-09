@@ -14,7 +14,7 @@ const num = (v) => { const n = Number(String(v).replace(/[,\s$]/g, '')); return 
 
 /** 進階篩選條件（純函式，方便測試） */
 export function matchAdvanced(t, f) {
-  if (f.type !== 'all' && t.type !== f.type) return false;
+  if (f.type !== 'all' && (t.refund_of ? 'expense' : t.type) !== f.type) return false;
   if (f.exc === 'only' && !t.is_exception) return false;
   if (f.exc === 'no' && t.is_exception) return false;
   const v = twdOf(t);
@@ -53,7 +53,8 @@ export default function Transactions() {
       return matchAdvanced(t, adv);
     });
   }, [data, period, month, range, accountId, categoryId, q, adv]);
-  const s = summarize(list, data.accById, { from: new Date(0), to: new Date(8.64e15) });
+  // 退款算成負支出（跟報表一樣）
+  const s = summarize(list.map((t) => (t.refund_of ? { ...t, type: 'expense', amount: -Number(t.amount) } : t)), data.accById, { from: new Date(0), to: new Date(8.64e15) });
   const setA = (k) => (v) => setAdv((x) => ({ ...x, [k]: v?.target ? v.target.value : v }));
 
   return (
@@ -77,7 +78,7 @@ export default function Transactions() {
       {showAdv && (
         <div className="card form adv-filter">
           <Seg label="類型" value={adv.type} onChange={setA('type')} options={[{ value: 'all', label: '全部' }, { value: 'expense', label: '支出' }, { value: 'income', label: '收入' }, { value: 'transfer', label: '轉帳' }]} />
-          <Seg label="例外" value={adv.exc} onChange={setA('exc')} options={[{ value: 'all', label: '含例外' }, { value: 'no', label: '不含例外' }, { value: 'only', label: '只看例外' }]} />
+          {data.useExc && <Seg label="例外" value={adv.exc} onChange={setA('exc')} options={[{ value: 'all', label: '含例外' }, { value: 'no', label: '不含例外' }, { value: 'only', label: '只看例外' }]} />}
           <div className="row-flex">
             <span className="small muted" style={{ flex: 'none' }}>金額</span>
             <input className="input num" inputMode="numeric" aria-label="最低金額" placeholder="最低" value={adv.min} onChange={setA('min')} />

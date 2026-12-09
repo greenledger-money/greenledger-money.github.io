@@ -67,7 +67,7 @@ export default function Year() {
 
           <div className="grid2 review-tiles">
             <div className="card"><span className="small muted">一般支出平均每月</span><b className="num">{fmt(r.avgMonthlyNormal ?? 0)}</b></div>
-            <div className="card"><span className="small muted">例外支出（占 {r.expense ? Math.round((r.exception / r.expense) * 100) : 0}%）</span><b className="num">{fmt(r.exception)}</b></div>
+            {data.useExc && <div className="card"><span className="small muted">例外支出（占 {r.expense ? Math.round((r.exception / r.expense) * 100) : 0}%）</span><b className="num">{fmt(r.exception)}</b></div>}
             <div className="card">
               <span className="row-flex small muted" style={{ gap: 6 }}>
                 <span className="grow">淨資產變化</span>

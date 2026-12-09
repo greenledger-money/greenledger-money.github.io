@@ -1,13 +1,14 @@
 // 選帳戶、選分類（分類是樹，可以一層一層點進去，也可以直接選上層）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLedger } from '../store.jsx';
-import { Icon, Sheet, Tile, categoryIcon, useAction } from './kit.jsx';
+import { Icon, Sheet, Tile, categoryIcon, useAction, useHideBalance } from './kit.jsx';
 import { parentOptions, validateCategory } from '../lib/categories.js';
 import { accountTypeLabel, ACCOUNT_TYPES, orderedTypes } from '../lib/ledger.js';
 import { fmt } from '../lib/money.js';
 
 export function AccountSelect({ value, onChange, includeHidden = false, filter, placeholder = '選擇帳戶', className = 'input', id, allowEmpty }) {
   const { data } = useLedger();
+  const [hide] = useHideBalance();
   const groups = orderedTypes(data.settings.accountTypeOrder).map((t) => ({
     ...t,
     items: data.accounts.filter((a) => a.type === t.value && (includeHidden || !a.hidden || a.id === value) && (!filter || filter(a))),
@@ -19,7 +20,7 @@ export function AccountSelect({ value, onChange, includeHidden = false, filter, 
         <optgroup key={g.value} label={g.label}>
           {g.items.map((a) => (
             <option key={a.id} value={a.id}>
-              {a.name}{a.currency !== 'TWD' ? `（${a.currency}）` : ''}{a.type !== 'brokerage' ? `　${fmt(data.balances.get(a.id), a.currency, { exact: true })}` : ''}
+              {a.name}{a.currency !== 'TWD' ? `（${a.currency}）` : ''}{a.type !== 'brokerage' && !hide ? `　${fmt(data.balances.get(a.id), a.currency, { exact: true })}` : ''}
             </option>
           ))}
         </optgroup>

@@ -1,7 +1,7 @@
 // 記一筆（新增／修改）：支出、收入、轉帳；內建計算機鍵盤；分帳；轉帳手續費；外幣自動帶匯率
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Cute, Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, go, useAction, usePink, useUI } from './kit.jsx';
+import { Cute, Icon, Sheet, Tile, Toggle, accountIcon, categoryIcon, go, useAction, useBal, usePink, useUI } from './kit.jsx';
 import { AccountSelect, CategoryPicker } from './pickers.jsx';
 import { evaluate, hasOperator, press } from '../lib/calc.js';
 import { fmt, round2 } from '../lib/money.js';
@@ -86,7 +86,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [toAccountId, setToAccountId] = useState(src.to_account_id ?? null);
   const initCat = src.category_id ?? (src.type === 'transfer' ? null : lastCat(src.type ?? 'expense'));
   const [categoryId, setCategoryId] = useState(initCat);
-  const alwaysExc = (id) => !!exceptionSource(data.tree, id, data.settings.exceptionCats);
+  const alwaysExc = (id) => data.useExc && !!exceptionSource(data.tree, id, data.settings.exceptionCats);
   const [when, setWhen] = useState(toInputDateTime(src.occurred_at ?? new Date().toISOString()));
   const [note, setNote] = useState(src.note ?? '');
   const [isException, setIsException] = useState(!!src.is_exception || (!original && alwaysExc(initCat)));
@@ -108,6 +108,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [pickCat, setPickCat] = useState(false);
   // 粉紅主題：分類直接排成格子、計算機一直在下面
   const pink = usePink();
+  const mask = useBal();
   const [catTab, setCatTab] = useState('recent');
   const [drill, setDrill] = useState(null);
   const [padOpen, setPadOpen] = useState(true);
@@ -207,7 +208,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       const mine = evaluate(ex.mine);
       if (mine == null || mine < 0) throw new Error('請輸入自己的部分（沒吃就填 0）');
       if (mine > amount) throw new Error('自己的部分不能大於總額');
-      if (!data.friendsOwe) throw new Error('找不到「朋友欠我」帳戶');
+      if (!data.friendsOwe) throw new Error('找不到「應收款」帳戶');
       form.split = { mine };
       if (foreignPay) {
         // 分帳＋外幣：自己的部分照同樣比例換成台幣，原幣金額寫進備註
@@ -242,10 +243,21 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     else toast(msg);
   }
 
+  // 原本那筆支出才能退款（退款本身、分帳轉進應收款的那筆不行）
+  const canRefund = original && original.type === 'expense' && type === 'expense' && !original.refund_of;
+  const refunded = canRefund ? data.transactions.filter((t) => t.refund_of === original.id) : [];
+  function openRefund() { onClose(); openEntry({ refundFor: original }); }
+  const refundBtn = canRefund && (
+    <button type="button" className="adv-toggle" onClick={openRefund}>
+      <span>退款{refunded.length ? `（已退 ${refunded.length} 筆）` : ''}</span><Icon name="chev" className="chev" />
+    </button>
+  );
+
   async function remove() {
     const group = original.group_id ? data.transactions.filter((t) => t.group_id === original.group_id).length : 1;
-    const msg = group > 1 ? '會一併刪除分帳的「朋友欠我」紀錄。確定刪除？'
-      : feeChild ? '會一併刪除手續費紀錄。確定刪除？' : '確定刪除這筆？';
+    const msg = group > 1 ? '會一併刪除分帳的「應收款」紀錄。確定刪除？'
+      : feeChild ? '會一併刪除手續費紀錄。確定刪除？'
+        : refunded.length ? `會一併刪除 ${refunded.length} 筆退款。確定刪除？` : '確定刪除這筆？';
     if (!(await confirm(msg, { ok: '刪除', danger: true }))) return;
     if (await run(() => actions.deleteTxn(original), '已刪除')) onClose(true);
   }
@@ -280,7 +292,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const parentPath = chain.slice(0, -1).map((c) => c.name).join('-');
   const [y, mo, d] = date.split('-');
   const shiftDay = (n) => setWhen(`${addDays(date, n)}${when.slice(10)}`);
-  const balanceOf = (a) => (a ? fmt(data.balances.get(a.id), a.currency, { exact: true }) : '');
+  const balanceOf = (a) => (a ? mask(fmt(data.balances.get(a.id), a.currency, { exact: true })) : '');
   const canTemplate = !original && !initial.pending_item_id;
   const showAdvanced = advanced || split || !!spread || (tplName != null);
   // 計算機開著時，進階設定會長在鍵盤底下被蓋住：打開時先把鍵盤收起來（等於按 OK）
@@ -329,7 +341,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           <div className="frow"><span className="lbl">自己的部分</span><div className="ctrl"><MiniAmount label="自己的部分" expr={ex.mine} active={active === 'mine'} onFocus={() => setActive('mine')} currency={foreignPay ?? currency} placeholder="沒吃就填 0" /></div></div>
           {whoRow}
           <div className="frow small muted" style={{ minHeight: 40 }}>
-            支出 {fmt(evaluate(ex.mine) ?? 0, foreignPay ?? currency)}，{fmt(Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0)), foreignPay ?? currency)} 記到「朋友欠我」
+            支出 {fmt(evaluate(ex.mine) ?? 0, foreignPay ?? currency)}，{fmt(Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0)), foreignPay ?? currency)} 記到「應收款」
           </div>
         </div>
       )}
@@ -516,11 +528,12 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
             </>
           )}
 
-          {ctab !== 'tpl' && type !== 'transfer' && leaf && <div className="pe-sel">已選：{data.tree.path(leaf.id)}{isException && <span className="badge">例外</span>}</div>}
+          {ctab !== 'tpl' && type !== 'transfer' && leaf && <div className="pe-sel">已選：{data.tree.path(leaf.id)}{isException && data.useExc && <span className="badge">例外</span>}</div>}
           {fxBlock}
           {splitBlock}
           {ctab !== 'tpl' && (
             <>
+              {refundBtn}
               <button type="button" className="adv-toggle" aria-expanded={showAdvanced} onClick={() => setAdvanced(!showAdvanced)}>
                 <span>更多設定</span><Icon name="chev" className={`chev ${showAdvanced ? 'up' : 'down'}`} />
               </button>
@@ -558,7 +571,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
           </div>
           {active && active !== 'amount' && <div className="pe-target">正在輸入：{TARGET[active]}　<button type="button" className="link" onClick={() => setActive('amount')}>改回金額</button></div>}
           <div className="pe-row4">
-            {type !== 'transfer'
+            {type !== 'transfer' && data.useExc
               ? <button type="button" className="pe-key soft" aria-pressed={isException} onClick={() => setIsException(!isException)} aria-label="例外（不規律的大額支出）"><Cute name="face" /><small>例外</small></button>
               : <span />}
             <label className="pe-key soft pe-date">
@@ -678,10 +691,11 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
 
           <textarea className="input enote" rows={3} maxLength={500} placeholder="請輸入備註" aria-label="備註" value={note} onChange={(e) => setNote(e.target.value)} onFocus={() => setActive(null)} />
 
-          {type !== 'transfer' && (
+          {type !== 'transfer' && data.useExc && (
             <div className="erow"><span className="grow">例外<span className="small muted">　不規律的大額支出</span></span><Toggle label="例外" checked={isException} onChange={setIsException} /></div>
           )}
 
+          {refundBtn}
           <button type="button" className="adv-toggle" aria-expanded={showAdvanced} onClick={toggleAdvanced}>
             <span>進階設定</span><Icon name="chev" className={`chev ${showAdvanced ? 'up' : 'down'}`} />
           </button>

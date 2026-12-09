@@ -1,4 +1,4 @@
-// 朋友欠款：「朋友欠我」帳戶按人分，誰還欠多少、哪幾筆；收回時一鍵記還款
+// 應收款：「應收款」帳戶按人分，誰還欠多少、哪幾筆；收回時一鍵記還款
 import { useMemo, useState } from 'react';
 import { remember, useLedger } from '../store.jsx';
 import { Empty, Icon, Page, Tile, back, useUI } from '../ui/kit.jsx';
@@ -13,7 +13,7 @@ export default function Friends() {
   const [showDone, setShowDone] = useState(false);
   const fo = data.friendsOwe;
   const people = useMemo(() => (fo ? friendBalances(data.transactions, fo.id) : []), [data.transactions, fo]);
-  if (!fo) return <Page title="朋友欠款" onBack={() => back('more')}><Empty>找不到「朋友欠我」帳戶</Empty></Page>;
+  if (!fo) return <Page title="應收款" onBack={() => back('more')}><Empty>找不到「應收款」帳戶</Empty></Page>;
 
   const owing = people.filter((p) => Math.abs(p.balance) >= 0.005);
   const done = people.filter((p) => Math.abs(p.balance) < 0.005);
@@ -47,10 +47,10 @@ export default function Friends() {
   );
 
   return (
-    <Page title="朋友欠款" onBack={() => back('more')}>
+    <Page title="應收款" onBack={() => back('more')}>
       <div className="card hero">
         <div>
-          <div className="label">朋友總共還欠我</div>
+          <div className="label">應收總額</div>
           <div className="big num income">{fmt(total)}</div>
           <div className="small muted">{owing.length} 個人</div>
         </div>

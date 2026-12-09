@@ -1,7 +1,7 @@
 // 粉紅主題的首頁（記帳本）、錢包、更多。功能跟原本的頁面一樣，只換版面。
 import { useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Cute, Icon, Item, MoveButtons, Money, go, useAction, accountIcon } from '../ui/kit.jsx';
+import { Cute, Icon, Item, MoveButtons, Money, go, useAction, useBal, useHideBalance, accountIcon } from '../ui/kit.jsx';
 import { TxnList } from '../ui/TxnList.jsx';
 import { BudgetCard } from './Budget.jsx';
 import { HomeNotices, PendingList, WorthCard } from './Home.jsx';
@@ -93,7 +93,8 @@ export function PinkHome() {
   const [show, setShow] = useState('net');
   const pendingRef = useRef(null);
   const setMode = (v) => { setModeRaw(v); remember.set('pinkHomeMode', v); };
-  const incExc = data.settings.includeExceptions !== false;
+  const incExc = !data.useExc || data.settings.includeExceptions !== false;
+  const [hideBal, toggleHide] = useHideBalance();
   const daily = useDaily(month, incExc);
   const { homeShowWorth, homeShowBudget } = data.settings;
 
@@ -137,9 +138,8 @@ export function PinkHome() {
               <Cute name="mail" />{data.pending.length > 0 && <i className="pk-dot">{data.pending.length}</i>}
             </button>
             <span className="pk-vsep" />
-            <button type="button" className="pk-ibtn2" aria-pressed={incExc} aria-label={incExc ? '收支含例外（按一下改成不含）' : '收支不含例外（按一下改成含）'}
-              onClick={() => run(() => actions.updateSettings({ includeExceptions: !incExc }))}>
-              <Cute name="eye" />{incExc && <i className="pk-check"><Icon name="check" /></i>}
+            <button type="button" className="pk-ibtn2" aria-pressed={hideBal} aria-label={hideBal ? '顯示餘額' : '隱藏餘額'} onClick={toggleHide}>
+              <Cute name={hideBal ? 'eyeOff' : 'eye'} />
             </button>
           </div>
           <div className="pk-netrow">
@@ -152,11 +152,11 @@ export function PinkHome() {
             <button type="button" onClick={() => go('reports')}><span>支出</span><b className="num expense">${short(expense)}</b><Icon name="chev" className="chev" /></button>
             <button type="button" onClick={() => go('reports')}><span>收入</span><b className="num income">${short(income)}</b><Icon name="chev" className="chev" /></button>
           </div>
-          {!incExc && <div className="small muted pk-note">不含例外</div>}
+          {data.useExc && !incExc && <div className="small muted pk-note">不含例外</div>}
         </section>
 
         <HomeNotices />
-        {homeShowWorth && <WorthCard />}
+        {homeShowWorth && <WorthCard eye={false} />}
         {homeShowBudget && <BudgetCard month={month} />}
 
         {mode === 'cal' ? (
@@ -197,6 +197,8 @@ export function PinkAccounts() {
   const assets = rows.reduce((s, r) => s + Math.max(0, r.twd), 0);
   const debts = rows.reduce((s, r) => s + Math.min(0, r.twd), 0);
   const total = inc ? data.worth.total : data.worthNoStocks;
+  const bal = useBal();
+  const [hideBal, toggleHide] = useHideBalance();
   const visible = data.accounts.filter((a) => !a.hidden);
   const hidden = data.accounts.filter((a) => a.hidden);
   const types = orderedTypes(data.settings.accountTypeOrder);
@@ -222,8 +224,8 @@ export function PinkAccounts() {
         <Cute name={accountIcon(a)} />
         <span className="grow"><b>{a.name}</b>{sub && <small>{sub}</small>}</span>
         <span className="right">
-          <Money value={native} currency={a.currency} className={native < 0 ? 'expense' : ''} />
-          <small className="num">{a.currency}{a.currency !== 'TWD' && twd != null ? ` ≈ ${fmt(twd)}` : ''}</small>
+          <Money value={native} currency={a.currency} className={native < 0 ? 'expense' : ''} balance />
+          <small className="num">{a.currency}{a.currency !== 'TWD' && twd != null ? ` ≈ ${bal(fmt(twd))}` : ''}</small>
         </span>
       </button>
     );
@@ -234,6 +236,7 @@ export function PinkAccounts() {
         <div className="pk-toprow">
           <button className="pk-ibtn" aria-label="淨資產走勢" onClick={() => go('worth')}><Icon name="book" /></button>
           <span className="grow" />
+          <button className="pk-ibtn" aria-pressed={hideBal} aria-label={hideBal ? '顯示餘額' : '隱藏餘額'} onClick={toggleHide}><Icon name={hideBal ? 'eyeOff' : 'eye'} /></button>
           <button className={`pk-ibtn ${inc ? 'on' : ''}`} aria-pressed={!!inc} aria-label={inc ? '淨資產含股票（按一下改成不含）' : '淨資產不含股票（按一下改成含）'}
             onClick={() => run(() => actions.updateSettings({ worthIncludeStocks: !inc }))}><Icon name="stock" /></button>
           <button className="pk-ibtn" aria-label={sorting ? '完成排序' : '排序'} onClick={() => setSorting(!sorting)}>{sorting ? <Icon name="check" /> : <Icon name="list" />}</button>
@@ -242,11 +245,11 @@ export function PinkAccounts() {
         <h1>錢包</h1>
         <div className="pk-worth">
           <span>淨資產{inc ? '' : '（不含股票）'}</span>
-          <b className="num">{fmt(total)}</b>
+          <b className="num">{bal(fmt(total))}</b>
         </div>
         <div className="pk-ad">
-          <div><span>資產</span><b className="num">{fmt(assets)}</b></div>
-          <div><span>負債</span><b className="num">{fmt(Math.abs(debts))}</b></div>
+          <div><span>資產</span><b className="num">{bal(fmt(assets))}</b></div>
+          <div><span>負債</span><b className="num">{bal(fmt(Math.abs(debts)))}</b></div>
         </div>
         {data.worth.missingRate.length > 0 && <div className="small">缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
       </header>
@@ -260,7 +263,7 @@ export function PinkAccounts() {
                 <span className="grow">{t.label}</span>
                 {sorting
                   ? <MoveButtons label={`「${t.label}」這一類`} ids={shownTypes.map((x) => x.value)} id={t.value} onMove={moveType} />
-                  : <span className="num">{sum < 0 ? '負債' : '資產'}: {fmt(Math.abs(sum))}</span>}
+                  : <span className="num">{sum < 0 ? '負債' : '資產'}: {bal(fmt(Math.abs(sum)))}</span>}
               </div>
               {list.map((a) => row(a, list.map((x) => x.id)))}
             </section>

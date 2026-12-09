@@ -250,6 +250,10 @@ const ART = {
     <circle cx="12" cy="12" r="3.6" {...s(C.blue)} />
     <circle cx="12" cy="12" r="1.4" fill={P} />
   </>,
+  eyeOff: <>
+    <path d="M3 10.5c2.4 3 5.5 4.6 9 4.6s6.6-1.6 9-4.6" {...s('none', { strokeWidth: 2 })} />
+    <path d="m6.5 14-1.3 2M12 15.4v2.4M17.5 14l1.3 2" {...s('none', { strokeWidth: 1.8 })} />
+  </>,
   mail: <>
     <path d="M5 21v-4" {...s('none', { strokeWidth: 2 })} />
     <path d="M7.5 7h9a4 4 0 0 1 4 4v6h-17v-6a4 4 0 0 1 4-4Z" {...s(C.lav)} />

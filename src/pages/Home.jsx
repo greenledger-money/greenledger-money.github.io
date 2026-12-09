@@ -2,7 +2,7 @@
 import { BudgetCard } from './Budget.jsx';
 import { useMemo, useRef, useState } from 'react';
 import { useLedger, remember } from '../store.jsx';
-import { Empty, Icon, Money, Page, Section, Tile, go, useAction, useUI } from '../ui/kit.jsx';
+import { Empty, EyeButton, Icon, Money, Page, Section, Tile, go, useAction, useBal, useUI } from '../ui/kit.jsx';
 import { TxnRow } from '../ui/TxnList.jsx';
 import { counts, summarize, twdOf } from '../lib/ledger.js';
 import { fmt } from '../lib/money.js';
@@ -120,9 +120,10 @@ function TemplateBar() {
 }
 
 /** 淨資產卡：可以切換含不含股票（設定會記住） */
-export function WorthCard({ big = false }) {
+export function WorthCard({ big = false, eye = true }) {
   const { data, actions } = useLedger();
   const [run] = useAction();
+  const bal = useBal();
   const inc = data.settings.worthIncludeStocks;
   const total = inc ? data.worth.total : data.worthNoStocks;
   return (
@@ -130,15 +131,16 @@ export function WorthCard({ big = false }) {
       <div className="row-flex">
         <Tile name="layers" size={32} />
         <span className="label grow">淨資產{inc ? '（含股票）' : '（不含股票）'}</span>
+        {eye && <EyeButton />}
         <button className="chip" aria-pressed={inc} onClick={() => run(() => actions.updateSettings({ worthIncludeStocks: !inc }))} style={{ minHeight: 30, fontSize: 13 }}>
           含股票
         </button>
       </div>
       <button className="row-flex" style={{ border: 0, background: 'none', padding: 0, textAlign: 'left' }} onClick={() => go('worth')} aria-label="看淨資產走勢">
-        <span className={`num grow ${big ? 'big' : ''}`} style={big ? undefined : { fontSize: 26, fontWeight: 700 }}>{fmt(total)}</span>
+        <span className={`num grow ${big ? 'big' : ''}`} style={big ? undefined : { fontSize: 26, fontWeight: 700 }}>{bal(fmt(total))}</span>
         <Icon name="chev" className="chev" />
       </button>
-      {inc && data.worthStocks > 0 && <div className="small muted">其中股票市值 {fmt(data.worthStocks)}</div>}
+      {inc && data.worthStocks > 0 && <div className="small muted">其中股票市值 {bal(fmt(data.worthStocks))}</div>}
       {data.worth.missingRate.length > 0 && <div className="small" style={{ color: 'var(--warn)' }}>缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
     </div>
   );
@@ -183,13 +185,13 @@ function weekOf(day) {
 export default function Home() {
   const { data, user, actions } = useLedger();
   const [run] = useAction();
-  const incExc = data.settings.includeExceptions !== false;
+  const incExc = !data.useExc || data.settings.includeExceptions !== false;
   const { openEntry } = useUI();
   const today = todayStr();
   const [day, setDay] = useState(today);
   const touch = useRef(null);
   const month = day.slice(0, 7);
-  const s = useMemo(() => summarize(data.statTxns, data.accById, { ...monthRange(month), includeExceptions: data.settings.includeExceptions }), [data, month]);
+  const s = useMemo(() => summarize(data.statTxns, data.accById, { ...monthRange(month), includeExceptions: incExc }), [data, month]);
   const { homeShowWorth, homeShowTemplates, homeShowBudget } = data.settings;
   const week = weekOf(day);
   const byDay = useMemo(() => {
@@ -201,7 +203,8 @@ export default function Home() {
   let dayExp = 0; let dayInc = 0;
   for (const t of dayTxns) {
     if (!counts(t, data.accById, true)) continue;
-    if (t.type === 'expense') dayExp += twdOf(t); else dayInc += twdOf(t);
+    if (t.refund_of) dayExp -= twdOf(t);
+    else if (t.type === 'expense') dayExp += twdOf(t); else dayInc += twdOf(t);
   }
   const shiftWeek = (n) => setDay(addDays(day, 7 * n));
   const [y, m] = month.split('-').map(Number);
@@ -233,10 +236,12 @@ export default function Home() {
           <button className="iconbtn" aria-label="下一週" onClick={() => shiftWeek(1)}><Icon name="chev" /></button>
         </div>
         <div className="row-flex" style={{ padding: '0 8px' }}>
-          <span className="label small muted grow">{m} 月收支{incExc ? '（含例外）' : '（不含例外）'}</span>
-          <button className="chip" aria-pressed={incExc} onClick={() => run(() => actions.updateSettings({ includeExceptions: !incExc }))} style={{ minHeight: 30, fontSize: 13 }}>
-            含例外
-          </button>
+          <span className="label small muted grow">{m} 月收支{data.useExc ? (incExc ? '（含例外）' : '（不含例外）') : ''}</span>
+          {data.useExc && (
+            <button className="chip" aria-pressed={incExc} onClick={() => run(() => actions.updateSettings({ includeExceptions: !incExc }))} style={{ minHeight: 30, fontSize: 13 }}>
+              含例外
+            </button>
+          )}
         </div>
         <div className="stats" style={{ padding: '0 8px' }}>
           <div className="stat"><Tile name="arrowDown" tone="solid income" round size={26} /><span className="label small muted">{m} 月收入</span><b className="num income">{fmt(s.income)}</b></div>

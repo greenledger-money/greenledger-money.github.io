@@ -10,7 +10,7 @@ export const ACCOUNT_TYPES = [
   { value: 'credit_card', label: '信用卡' },
   { value: 'e_payment', label: '電子支付/儲值' },
   { value: 'brokerage', label: '證券戶' },
-  { value: 'friends_owe', label: '朋友欠我' },
+  { value: 'friends_owe', label: '應收款' },
   { value: 'loan', label: '借貸' },
   { value: 'other', label: '其他' },
 ];
@@ -180,8 +180,8 @@ export function netWorthSeries({ accounts, txns, monthKeys, fx, stockValueAt, no
 // ---------------------------------------------------------------------
 
 /**
- * 分帳：總額裡「自己的部分」記支出，其餘轉進「朋友欠我」。
- * 帳戶是外幣時，朋友欠我（台幣）收到的金額用匯率換算。
+ * 分帳：總額裡「自己的部分」記支出，其餘轉進「應收款」。
+ * 帳戶是外幣時，應收款（台幣）收到的金額用匯率換算。
  */
 export function buildSplit({ accountId, total, mine, categoryId, occurredAt, note = '', friendsOweId, fxRate = 1, isException = false, counterparty = null }) {
   const others = round2(Number(total) - Number(mine));
@@ -199,7 +199,7 @@ export function buildSplit({ accountId, total, mine, categoryId, occurredAt, not
     rows.push({
       id: uid(), type: 'transfer', occurred_at: occurredAt, account_id: accountId, amount: others, fx_rate: fxRate,
       to_account_id: friendsOweId, to_amount: round2(others * fxRate), to_fx_rate: 1,
-      note: note ? `${note}（幫朋友付）` : '幫朋友付', is_exception: false, group_id: group, source: 'split', counterparty: counterparty || null,
+      note: note ? `${note}（代墊）` : '代墊', is_exception: false, group_id: group, source: 'split', counterparty: counterparty || null,
     });
   }
   return rows;
@@ -255,6 +255,33 @@ export function costRate(txns, account, until, excludeId = null) {
  * 帳戶餘額照原本那一筆算；這裡只給報表、預算、首頁本月收支、年度回顧用。
  * 拆出來的每筆帶 spread_of（原本那筆）和 spread_part（第幾期，從 1 算），金額最後一期補尾差。
  */
+/**
+ * 統計用的交易：平攤拆到各月、退款變成原支出分類的負支出（報表、預算、首頁收支、年度回顧都用這份）。
+ * useExceptions=false（設定關掉例外）：全部當一般收支。
+ */
+export function statView(txns, { useExceptions = true } = {}) {
+  const byId = new Map(txns.map((t) => [t.id, t]));
+  const out = [];
+  for (const t of expandSpread(txns)) {
+    let x = t;
+    if (t.refund_of) {
+      const o = byId.get(t.refund_of);
+      x = { ...t, type: 'expense', amount: -Number(t.amount), refund: true, is_exception: o ? !!o.is_exception : !!t.is_exception };
+    }
+    if (!useExceptions && x.is_exception) x = { ...x, is_exception: false };
+    out.push(x);
+  }
+  return out;
+}
+
+/** 這筆支出已經退了多少（原支出帳戶幣別；退到別的帳戶用台幣換回來） */
+export function refundedOf(original, txns) {
+  let twd = 0;
+  for (const t of txns) if (t.refund_of === original.id) twd += twdOf(t);
+  const rate = Number(original.fx_rate || 1);
+  return round2(twd / rate);
+}
+
 export function expandSpread(txns) {
   const out = [];
   for (const t of txns) {

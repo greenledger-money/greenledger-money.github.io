@@ -7,7 +7,7 @@ import { friendlyError } from './data/errors.js';
 import { OFFLINE_TABLES, applyOp, applyOps, flushOps, isNetworkError, readOutbox, stampRows, writeOutbox } from './data/outbox.js';
 import { buildTree } from './lib/categories.js';
 import { makeFx } from './lib/fx.js';
-import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, expandSpread, uid } from './lib/ledger.js';
+import { computeBalances, netWorth, netWorthSeries, buildSplit, buildFee, statView, refundedOf, uid } from './lib/ledger.js';
 import { runFifo, makePriceBook, valuePositions, stockValueByAccount, tradeNetAmount, realizedTxnPlan, botTradeForm } from './lib/stocks.js';
 import { dueOccurrences, rescheduleIndex, splitMine } from './lib/recurring.js';
 import { prepaidEnd, renewedEnd } from './lib/subscriptions.js';
@@ -317,13 +317,15 @@ export function LedgerProvider({ backend, user, children }) {
       accounts, txns: worthTxns, monthKeys, fx, stockValueAt, includeStocks, stockStart,
     });
     const settings = { ...DEFAULT_SETTINGS, ...(tables.profiles[0]?.settings ?? {}) };
+    // 設定關掉「例外」：統計全部當一般收支，首頁／報表也不再分含不含
+    const useExc = settings.useExceptions !== false;
     const pending = tables.pending_items.filter((p) => p.status === 'pending').sort((a, b) => a.due_date.localeCompare(b.due_date));
     const txns = [...tables.transactions].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
-    // 統計用：平攤的支出拆到後面幾個月（報表、預算、首頁本月收支、年度回顧）
-    const statTxns = expandSpread(txns).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+    // 統計用：平攤的支出拆到後面幾個月、退款變成負支出（報表、預算、首頁本月收支、年度回顧）
+    const statTxns = statView(txns, { useExceptions: useExc }).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
     return {
       ...tables, transactions: txns, statTxns, accounts, accById, tree, fx, priceBook, balances, positions, holdings,
-      stockValue, worth, worthStocks, worthNoStocks, stockValueAt, worthSeries, settings, pending, unsettled, worthTxns,
+      stockValue, worth, worthStocks, worthNoStocks, stockValueAt, worthSeries, settings, useExc, pending, unsettled, worthTxns,
       friendsOwe: accounts.find((a) => a.system_key === 'friends_owe'),
       feeCat: tree.bySystemKey('fee'), dividendCat: tree.bySystemKey('dividend'),
       rateFor: (currency, date) => fx.rateOn(currency, date),
@@ -378,7 +380,11 @@ export function LedgerProvider({ backend, user, children }) {
         }
         await insertRows('transactions', rows);
       } else {
+        const refunds = T().transactions.filter((t) => t.refund_of === original.id);
+        if (refunds.length && form.type !== 'expense') throw new Error('這筆有退款，不能改成收入或轉帳');
         await updateRow('transactions', original.id, base);
+        // 退款跟著原支出的分類
+        for (const r of refunds) if (r.category_id !== base.category_id) await updateRow('transactions', r.id, { category_id: base.category_id });
         const child = T().transactions.find((t) => t.parent_id === original.id);
         if (form.type === 'transfer' && fee > 0) {
           if (child) await updateRow('transactions', child.id, { amount: round2(fee), occurred_at: base.occurred_at, account_id: base.account_id, fx_rate: base.fx_rate });
@@ -387,6 +393,32 @@ export function LedgerProvider({ backend, user, children }) {
       }
       remember.set('lastAccount', base.account_id);
       if (base.category_id) remember.set(`lastCategory.${base.type}`, base.category_id);
+    }
+
+    /** 退款：記成退回帳戶的收入、分類沿用原支出；統計時當成原分類的負支出。refund 有值就是修改 */
+    async function saveRefund(form, refund) {
+      const o = form.original;
+      const amount = round2(Number(form.amount));
+      if (!(amount > 0)) throw new Error('請輸入退款金額');
+      const acc = d.accById.get(form.account_id);
+      if (!acc) throw new Error('請選擇退回帳戶');
+      let fx = 1;
+      if (form.account_id === o.account_id) fx = Number(o.fx_rate) || 1;
+      else if (acc.currency !== 'TWD') {
+        fx = d.rateFor(acc.currency, form.occurred_at.slice(0, 10)) ?? d.fx.latest(acc.currency);
+        if (!fx) throw new Error(`找不到 ${acc.currency} 匯率`);
+      }
+      const others = T().transactions.filter((t) => t.refund_of === o.id && t.id !== refund?.id);
+      const left = round2(Number(o.amount) - refundedOf(o, others));
+      const asOrig = round2((amount * fx) / (Number(o.fx_rate) || 1));
+      if (asOrig > left + 0.005) throw new Error(`最多只能再退 ${left}`);
+      const row = {
+        type: 'income', refund_of: o.id, category_id: o.category_id, account_id: acc.id, amount, fx_rate: fx,
+        occurred_at: form.occurred_at, note: (form.note ?? '').trim(), is_exception: !!o.is_exception,
+        to_account_id: null, to_amount: null, to_fx_rate: null,
+      };
+      if (refund) await updateRow('transactions', refund.id, row);
+      else await insertRows('transactions', [{ id: uid(), ...row, source: 'manual' }]);
     }
 
     /** 刪交易：分帳的兩筆一起刪；轉帳的手續費由資料庫一起刪 */
@@ -756,7 +788,7 @@ export function LedgerProvider({ backend, user, children }) {
       saveSubscription, setRecurringSubscription, stopSubscription, restartSubscription, renewSubscription, deleteSubscription,
       applyBrokerPending,
       setCategoryException, pastNotException,
-      saveTxn, deleteTxn, saveAccount, saveCategory, saveTemplate, useInstantTemplate, saveRecurring,
+      saveTxn, saveRefund, deleteTxn, saveAccount, saveCategory, saveTemplate, useInstantTemplate, saveRecurring,
       confirmRecurring, skipPending, saveTrade, deleteTrade, saveDividend, deleteDividend, saveManualPrice,
       updateSettings, bulkInsert, insertRows, updateRow, removeRows, reorder, reload: load,
     };

@@ -272,7 +272,8 @@ export function Settings() {
           <Group label="預設看">
             <Seg label="報表預設" value={s.reportPeriod} onChange={(v) => upd({ reportPeriod: v })} options={[{ value: 'month', label: '月' }, { value: 'year', label: '年' }]} />
           </Group>
-          <Switch label="預設含例外" hint="套用到首頁與報表" checked={s.includeExceptions} onChange={(v) => upd({ includeExceptions: v })} />
+          <Switch label="例外" hint="不規律的大額支出分開算" checked={s.useExceptions !== false} onChange={(v) => upd({ useExceptions: v })} />
+          {s.useExceptions !== false && <Switch label="預設含例外" hint="套用到首頁與報表" checked={s.includeExceptions} onChange={(v) => upd({ includeExceptions: v })} />}
         </div>
       </Section>
       <Section title="股票">

@@ -66,7 +66,7 @@ export function BudgetCard({ month }) {
   return (
     <div className="card" style={{ display: 'grid', gap: 14 }}>
       <Meter label={`${Number(month.slice(5))} 月預算`} m={mt} per={perDay} onClick={() => go('budget')} />
-      <Meter label={`${year} 年例外預算`} m={me} per={perMonth} compact onClick={() => go('budget')} />
+      {data.useExc && <Meter label={`${year} 年例外預算`} m={me} per={perMonth} compact onClick={() => go('budget')} />}
     </div>
   );
 }
@@ -99,18 +99,20 @@ export default function Budget() {
 
       <Section title="預算額度">
         <div className="list">
-          <div className="item"><Tile name="wallet" /><div className="main"><div className="title">一般支出（每月）</div><div className="sub">不含例外</div></div>
+          <div className="item"><Tile name="wallet" /><div className="main"><div className="title">一般支出（每月）</div>{data.useExc && <div className="sub">不含例外</div>}</div>
             <MoneyInput key={`t${b.total}`} label="一般支出每月預算" value={b.total} onCommit={(n) => n !== b.total && save({ total: n })} /></div>
-          <div className="item"><Tile name="calendar" /><div className="main"><div className="title">例外（每年）</div><div className="sub">全年合計</div></div>
-            <MoneyInput key={`e${b.exceptionYear}`} label="例外每年預算" value={b.exceptionYear} onCommit={(n) => n !== b.exceptionYear && save({ exceptionYear: n })} /></div>
+          {data.useExc && (
+            <div className="item"><Tile name="calendar" /><div className="main"><div className="title">例外（每年）</div><div className="sub">全年合計</div></div>
+              <MoneyInput key={`e${b.exceptionYear}`} label="例外每年預算" value={b.exceptionYear} onCommit={(n) => n !== b.exceptionYear && save({ exceptionYear: n })} /></div>
+          )}
         </div>
       </Section>
 
-      {(mt || me) && (
+      {(mt || (data.useExc && me)) && (
         <Section title="狀況">
           <div className="card" style={{ display: 'grid', gap: 16 }}>
             <Meter label={`${monthLabel(month)}一般支出`} m={mt} per={perDay} />
-            <Meter label={`${year} 年例外`} m={me} per={perMonth} />
+            {data.useExc && <Meter label={`${year} 年例外`} m={me} per={perMonth} />}
           </div>
         </Section>
       )}
@@ -130,7 +132,7 @@ export default function Budget() {
             );
           })}
         </div>
-        <p className="small muted" style={{ margin: '6px 4px 0' }}>不含例外，包含子分類。</p>
+        <p className="small muted" style={{ margin: '6px 4px 0' }}>{data.useExc ? '不含例外，包含子分類。' : '包含子分類。'}</p>
       </Section>
     </Page>
   );

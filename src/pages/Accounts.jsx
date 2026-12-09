@@ -1,7 +1,7 @@
 // 帳戶：依類型分組、餘額（外幣另顯示台幣）、隱藏帳戶、新增／修改；帳戶明細
 import { useMemo, useState } from 'react';
 import { useLedger } from '../store.jsx';
-import { Empty, Field, Icon, Item, MoveButtons, Money, Page, Section, Seg, Sheet, Toggle, back, go, useAction, useUI, Tile, accountIcon, IconPicker } from '../ui/kit.jsx';
+import { Empty, Field, Icon, Item, MoveButtons, Money, Page, Section, Seg, Sheet, Toggle, back, go, useAction, useBal, useUI, Tile, accountIcon, IconPicker } from '../ui/kit.jsx';
 import { TxnList } from '../ui/TxnList.jsx';
 import { BrokerageView } from './Stocks.jsx';
 import { WorthCard } from './Home.jsx';
@@ -81,6 +81,7 @@ export default function Accounts() {
   const [edit, setEdit] = useState(null);
   const [sorting, setSorting] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  const bal = useBal();
   const visible = data.accounts.filter((a) => !a.hidden);
   const hidden = data.accounts.filter((a) => a.hidden);
   // 帳戶類別（銀行、信用卡…）的順序
@@ -104,8 +105,8 @@ export default function Accounts() {
     return (
       <Item key={a.id} title={a.name} left={<Tile name={accountIcon(a)} tone={a.type === 'friends_owe' ? 'income' : a.type === 'credit_card' || a.type === 'loan' ? 'expense' : ''} />}
         sub={isBrk ? '股票市值' : data.unsettled.get(a.id) ? `待交割 ${fmt(data.unsettled.get(a.id), a.currency, { sign: true })}` : a.currency !== 'TWD' ? a.currency : null}
-        value={<Money value={native} currency={a.currency} className={native < 0 ? 'expense' : ''} />}
-        valueSub={a.currency !== 'TWD' && twd != null ? `≈ ${fmt(twd)}` : null}
+        value={<Money value={native} currency={a.currency} className={native < 0 ? 'expense' : ''} balance />}
+        valueSub={a.currency !== 'TWD' && twd != null ? `≈ ${bal(fmt(twd))}` : null}
         onClick={() => go('account', a.id)} />
     );
   };
@@ -122,7 +123,7 @@ export default function Accounts() {
         return (
           <Section key={t.value} title={<>{t.label}{sorting
             ? <span style={{ marginLeft: 'auto' }}><MoveButtons label={`「${t.label}」這一類`} ids={shownTypes.map((x) => x.value)} id={t.value} onMove={moveType} /></span>
-            : <span className="num" style={{ marginLeft: 'auto', fontWeight: 400 }}>{fmt(sum)}</span>}</>}>
+            : <span className="num" style={{ marginLeft: 'auto', fontWeight: 400 }}>{bal(fmt(sum))}</span>}</>}>
             <div className="list">{list.map((a) => row(a, list.map((x) => x.id)))}</div>
           </Section>
         );
@@ -142,6 +143,7 @@ export function AccountDetail({ id }) {
   const { openEntry } = useUI();
   const [edit, setEdit] = useState(false);
   const [kind, setKind] = useState('all');
+  const mask = useBal();
   const a = data.accById.get(id);
   const txns = useMemo(() => data.transactions.filter((t) => (t.account_id === id || t.to_account_id === id)
     && (kind === 'all' || (kind === 'future' ? Date.parse(t.occurred_at) > Date.now() : Date.parse(t.occurred_at) <= Date.now()))), [data.transactions, id, kind]);
@@ -162,12 +164,12 @@ export function AccountDetail({ id }) {
       <div className="card hero">
         <div>
           <div className="label">餘額{a.hidden ? '（已隱藏）' : ''}</div>
-          <div className={`big num ${bal < 0 ? 'expense' : ''}`}>{fmt(bal, a.currency, { exact: true })}</div>
-          {a.currency !== 'TWD' && data.fx.latest(a.currency) && <div className="small muted">≈ {fmt(bal * data.fx.latest(a.currency))}（匯率 {data.fx.latest(a.currency)}）</div>}
-          <div className="small muted">期初 {fmt(a.opening_balance, a.currency)}</div>
+          <div className={`big num ${bal < 0 ? 'expense' : ''}`}>{mask(fmt(bal, a.currency, { exact: true }))}</div>
+          {a.currency !== 'TWD' && data.fx.latest(a.currency) && <div className="small muted">≈ {mask(fmt(bal * data.fx.latest(a.currency)))}（匯率 {data.fx.latest(a.currency)}）</div>}
+          <div className="small muted">期初 {mask(fmt(a.opening_balance, a.currency))}</div>
         </div>
         {a.type === 'friends_owe'
-          ? <a className="btn primary" href="#friends"><Icon name="people" className="chev" />按人看誰欠多少</a>
+          ? <a className="btn primary" href="#friends"><Icon name="people" className="chev" />按對象查看</a>
           : <button className="btn primary" onClick={() => openEntry({ initial: { account_id: id, type: 'expense' } })}><Icon name="plus" className="chev" />記一筆</button>}
       </div>
       {hasFuture && <Seg value={kind} onChange={setKind} options={[{ value: 'all', label: '全部' }, { value: 'past', label: '已發生' }, { value: 'future', label: '未到（交割）' }]} />}

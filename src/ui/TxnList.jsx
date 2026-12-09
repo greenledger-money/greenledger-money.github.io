@@ -23,6 +23,10 @@ export function TxnRow({ t, accountId }) {
     if (accountId && accountId === t.to_account_id) { amount = Number(t.to_amount); cur = to?.currency ?? 'TWD'; cls = 'income'; }
     else if (accountId) { amount = -Number(t.amount); cls = 'expense'; }
     else amount = Number(t.amount);
+  } else if (t.refund_of) {
+    // 退款：統計用的那份是負支出，這裡一律顯示成退回來的正數
+    title = catName(tree, t.category_id);
+    amount = Math.abs(Number(t.amount)); cls = 'income';
   } else {
     title = catName(tree, t.category_id);
     amount = t.type === 'expense' ? -Number(t.amount) : Number(t.amount);
@@ -33,7 +37,7 @@ export function TxnRow({ t, accountId }) {
     <button type="button" className="item" onClick={() => openEntry({ original: t.spread_of ?? t })}>
       {t.type === 'transfer'
         ? <Tile name="swap" tone="plain" round />
-        : <Tile name={categoryIcon(tree, t.category_id)} tone={t.type === 'income' ? 'income' : ''} round />}
+        : <Tile name={categoryIcon(tree, t.category_id)} tone={t.type === 'income' && !t.refund_of ? 'income' : ''} round />}
       <div className="main">
         <div className="title">{title}</div>
         <div className="sub">{subParts.join(' · ')}</div>
@@ -41,7 +45,8 @@ export function TxnRow({ t, accountId }) {
       <div className="value">
         <span className={`num ${cls}`}>{fmt(amount, cur, { sign: cls === 'income', exact: true })}</span>
         <span className="row-flex" style={{ gap: 4 }}>
-          {t.is_exception && <span className="badge">例外</span>}
+          {t.refund_of && <span className="badge">退款</span>}
+          {t.is_exception && data.useExc && <span className="badge">例外</span>}
           {t.group_id && <span className="badge">分帳</span>}
           {t.spread_part ? <span className="badge">平攤 {t.spread_part}/{t.spread_months}</span> : Number(t.spread_months) > 1 && <span className="badge">平攤 {t.spread_months} 個月</span>}
           {t.parent_id && <span className="badge">手續費</span>}
@@ -67,7 +72,10 @@ export function TxnList({ txns, accountId, empty = '還沒有紀錄', dayTotals 
     <div className="list">
       {days.map((g) => {
         let exp = 0;
-        for (const t of g.items) if (t.type === 'expense' && counts(t, data.accById, true)) exp += twdOf(t);
+        for (const t of g.items) {
+          if (!counts(t, data.accById, true)) continue;
+          if (t.refund_of) exp -= Math.abs(twdOf(t)); else if (t.type === 'expense') exp += twdOf(t);
+        }
         return (
           <div key={g.day} style={{ borderTop: 0 }}>
             <div className="daybar"><span>{dayLabel(g.day)}</span>{dayTotals && exp > 0 && <span className="num">支出 {fmt(exp)}</span>}</div>

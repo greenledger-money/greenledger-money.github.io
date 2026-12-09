@@ -143,6 +143,21 @@ delete from public.transactions where id = 'd0000000-0000-0000-0000-000000000001
 select t.ok(not exists (select 1 from public.transactions where parent_id = 'd0000000-0000-0000-0000-000000000001'),
   '刪除轉帳時，拆出來的手續費一起刪');
 
+-- 退款：記成收入、分類沿用原支出；原支出刪掉時退款一起刪
+insert into public.transactions (id, type, account_id, amount, category_id) values
+  ('d0000000-0000-0000-0000-000000000002', 'expense', 'a0000000-0000-0000-0000-0000000000a1', 300, 'c0000000-0000-0000-0000-000000000002');
+insert into public.transactions (type, account_id, amount, category_id, refund_of) values
+  ('income', 'a0000000-0000-0000-0000-00000000000c', 100, 'c0000000-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000002');
+select t.ok((select count(*) from public.transactions where refund_of = 'd0000000-0000-0000-0000-000000000002') = 1, '退款可以記在原支出的分類（收入型）');
+select t.throws($$insert into public.transactions (type, account_id, amount, category_id, refund_of) values ('income','a0000000-0000-0000-0000-00000000000c', 10, 'c0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-000000000002')$$,
+  '支出分類', '退款不能記在收入分類');
+select t.throws($$insert into public.transactions (type, account_id, amount, category_id, refund_of) values ('expense','a0000000-0000-0000-0000-00000000000c', 10, 'c0000000-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000002')$$,
+  'check', '退款一定是收入型');
+select t.throws($$insert into public.transactions (type, account_id, amount, category_id) values ('income','a0000000-0000-0000-0000-00000000000c', 10, 'c0000000-0000-0000-0000-000000000002')$$,
+  '不一致', '不是退款的收入還是不能記在支出分類');
+delete from public.transactions where id = 'd0000000-0000-0000-0000-000000000002';
+select t.ok(not exists (select 1 from public.transactions where refund_of = 'd0000000-0000-0000-0000-000000000002'), '刪除原支出時，退款一起刪');
+
 -- 範本
 select t.throws($$insert into public.templates (name, mode, type, account_id, category_id) values ('早餐','instant','expense','a0000000-0000-0000-0000-00000000000c','c0000000-0000-0000-0000-000000000002')$$,
   'check', '一鍵記帳的範本一定要有金額');
