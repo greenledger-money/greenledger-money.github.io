@@ -1,9 +1,28 @@
 // 入口：掛上 React，註冊 Service Worker（讓 app 可以加入主畫面、離線也能打開看快取）
+import { Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
 
-createRoot(document.getElementById('root')).render(<App />);
+// 畫面出錯時不要整個白掉：顯示錯誤訊息（截圖給維護的人），可以重新整理
+class Crash extends Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  render() {
+    const { err } = this.state;
+    if (!err) return this.props.children;
+    return (
+      <div style={{ padding: 24, fontFamily: 'system-ui', lineHeight: 1.5 }}>
+        <h2>畫面出錯了</h2>
+        <p>請截圖這頁給維護的人。</p>
+        <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, background: '#eee', padding: 8, borderRadius: 8 }}>{String(err?.message ?? err)}{'\n'}{String(err?.stack ?? '').split('\n').slice(0, 6).join('\n')}</pre>
+        <button type="button" onClick={() => location.reload()} style={{ padding: '10px 16px', fontSize: 16 }}>重新整理</button>
+      </div>
+    );
+  }
+}
+
+createRoot(document.getElementById('root')).render(<Crash><App /></Crash>);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const hadController = !!navigator.serviceWorker.controller;
