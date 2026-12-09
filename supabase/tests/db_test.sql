@@ -306,9 +306,11 @@ select t.ok(public.card_parse_notice('【國泰世華通知】卡號末碼1234�
 select t.as_user(null);
 select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"text":"【刷卡通知】金額NT$77元 卡號末四碼1234於 2026/01/03 09:00 在測試咖啡刷卡"}'))->'results'->0->>'status' = 'pending', '刷卡：推播原文送進來進待確認');
 select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"text":"【活動】刷卡滿千送百"}'))->'results'->0->>'status' = 'ignored', '刷卡：不是刷卡通知的推播回 ignored');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"text":"【刷卡通知】金額NT$77元 卡號末四碼1234於 2026/01/03 09:05 在測試咖啡刷卡"}'))->'results'->0->>'status' = 'pending', '刷卡：同管道 15 分鐘內同金額是另一筆');
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 select t.ok((select payload->>'merchant' = '測試咖啡' and payload->>'account_id' = 'b0000000-0000-0000-0000-0000000000cc' and payload->'vias' = '["notify"]'
-               from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 77), '刷卡：推播那筆有店名、對到帳戶');
+               from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 77 order by payload->>'at' limit 1), '刷卡：推播那筆有店名、對到帳戶');
+select t.ok((select count(*) from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 77) = 2, '刷卡：同管道兩筆都留著');
 select set_config('role', 'postgres', false);
 select set_config('role', 'postgres', false);
 
