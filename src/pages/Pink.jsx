@@ -251,7 +251,7 @@ export function PinkAccounts() {
           <div><span>資產</span><b className="num">{bal(fmt(assets))}</b></div>
           <div><span>負債</span><b className="num">{bal(fmt(Math.abs(debts)))}</b></div>
         </div>
-        {data.worth.missingRate.length > 0 && <div className="small">缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
+        {data.ratesReady && data.worth.missingRate.length > 0 && <div className="small">缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
       </header>
       <main className="pk-body pk-flat">
         {shownTypes.map((t) => {

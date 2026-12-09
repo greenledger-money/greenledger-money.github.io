@@ -36,6 +36,8 @@ export const remember = {
 export function LedgerProvider({ backend, user, children }) {
   const [tables, setTables] = useState(null);
   const [shared, setShared] = useState({ fx_rates: [], stock_prices: [] });
+  // 匯率、股價讀完了沒（讀完之前不要說「缺少匯率」）
+  const [sharedReady, setSharedReady] = useState(false);
   const [status, setStatus] = useState({ loading: true, error: null, offline: false });
   const tablesRef = useRef(null);
   tablesRef.current = tables;
@@ -153,6 +155,7 @@ export function LedgerProvider({ backend, user, children }) {
     const since = addDays(first, -14);
     const sh = await backend.loadShared({ currencies, symbols, since });
     setShared(sh);
+    setSharedReady(true);
     sharedRef.current = sh;
     return sh;
   }, [backend]);
@@ -213,6 +216,7 @@ export function LedgerProvider({ backend, user, children }) {
       cached.tables = applyOps(cached.tables, outbox.current);
       tablesRef.current = cached.tables; setTables(cached.tables);
       sharedRef.current = cached.shared; setShared(cached.shared);
+      if (cached.shared?.fx_rates?.length) setSharedReady(true);
       setStatus({ loading: false, refreshing: true, error: null, offline: false });
     } else if (!tablesRef.current) {
       setStatus((s) => ({ ...s, loading: true, error: null }));
@@ -325,12 +329,12 @@ export function LedgerProvider({ backend, user, children }) {
     const statTxns = statView(txns, { useExceptions: useExc }).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
     return {
       ...tables, transactions: txns, statTxns, accounts, accById, tree, fx, priceBook, balances, positions, holdings,
-      stockValue, worth, worthStocks, worthNoStocks, stockValueAt, worthSeries, settings, useExc, pending, unsettled, worthTxns,
+      stockValue, worth, worthStocks, worthNoStocks, stockValueAt, worthSeries, settings, useExc, ratesReady: sharedReady, pending, unsettled, worthTxns,
       friendsOwe: accounts.find((a) => a.system_key === 'friends_owe'),
       feeCat: tree.bySystemKey('fee'), dividendCat: tree.bySystemKey('dividend'),
       rateFor: (currency, date) => fx.rateOn(currency, date),
     };
-  }, [tables, shared]);
+  }, [tables, shared, sharedReady]);
 
   // ---------- 動作 ----------
   const actions = useMemo(() => {

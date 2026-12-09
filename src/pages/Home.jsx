@@ -170,7 +170,7 @@ export function WorthCard({ big = false, eye = true }) {
         <Icon name="chev" className="chev" />
       </button>
       {inc && data.worthStocks > 0 && <div className="small muted">其中股票市值 {bal(fmt(data.worthStocks))}</div>}
-      {data.worth.missingRate.length > 0 && <div className="small" style={{ color: 'var(--warn)' }}>缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
+      {data.ratesReady && data.worth.missingRate.length > 0 && <div className="small" style={{ color: 'var(--warn)' }}>缺少 {data.worth.missingRate.map((a) => a.currency).join('、')} 匯率，未計入</div>}
     </div>
   );
 }
