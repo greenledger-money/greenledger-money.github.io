@@ -1,4 +1,4 @@
-// 刷卡自動記帳：Apple Pay（即時）、網購驗證碼簡訊（即時）、銀行消費彙整 Email（隔天補漏），全部進「待確認」
+// 刷卡自動記帳：銀行 App 推播（iOS 27，即時）、Apple Pay、網購驗證碼簡訊、銀行消費彙整 Email（隔天補漏），全部進「待確認」
 import { useEffect, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Page, Section, back, go, useAction, useUI } from '../ui/kit.jsx';
@@ -30,6 +30,7 @@ export default function CardCapture() {
   }
   const tok = fresh ?? '記帳碼';
   const applePay = JSON.stringify({ token: tok, item: { via: 'applepay', amount: '金額', merchant: '商家', card: '卡片名稱' } });
+  const notify = JSON.stringify({ token: tok, item: { via: 'notify', text: '通知內容' } });
   const sms = JSON.stringify({ token: tok, item: { via: 'sms', last4: '末四碼', amount: '金額' } });
   const cards = data.accounts.filter((a) => !a.hidden && ['credit_card', 'bank', 'e_payment'].includes(a.type));
   const unmapped = cards.filter((a) => a.type === 'credit_card' && !(a.card_keys ?? []).length);
@@ -76,7 +77,19 @@ export default function CardCapture() {
         )}
       </Section>
 
-      <Section title="3. Apple Pay（即時）">
+      <Section title="3. 銀行 App 推播（即時，iOS 27）">
+        <ol className="card steps">
+          <li>自動化 › <b>＋</b> › <b>通知</b>（When I receive a notification）› App 選 <b>國泰世華</b>（CUBE），不要加篩選 › 立即執行。</li>
+          <li>加「<b>取得 URL 內容</b>」：
+            <Url />
+            <div className="small muted">item：via 填 notify；text 選「捷徑輸入」的通知內容（Body）。行銷推播會自動略過。</div>
+            <button className="btn small" onClick={() => copy(notify, '已複製範例')}>複製 JSON 範例</button>
+          </li>
+        </ol>
+        <p className="small muted" style={{ margin: '6px 4px 0' }}>實體卡、LINE Pay、OP 錢包綁卡都會即時進來；有這個就不太需要下面的簡訊。</p>
+      </Section>
+
+      <Section title="4. Apple Pay（即時）">
         <ol className="card steps">
           <li>「捷徑」App › 自動化 › <b>＋</b> › <b>交易</b>。</li>
           <li>卡片選你的信用卡，類別全選，選「<b>立即執行</b>」› 下一步 › 新增空白自動化。</li>
@@ -88,7 +101,7 @@ export default function CardCapture() {
         </ol>
       </Section>
 
-      <Section title="4. 網購驗證碼簡訊（即時）">
+      <Section title="5. 網購驗證碼簡訊（即時）">
         <ol className="card steps">
           <li>自動化 › <b>＋</b> › <b>訊息</b> ›「訊息包含」填 <code>國泰世華通知</code>，不用選寄件人 › 立即執行 › 新增空白自動化。</li>
           <li>加「<b>比對文字</b>」：文字選「捷徑輸入」的「內容」，規則貼：
@@ -103,7 +116,7 @@ export default function CardCapture() {
         <p className="small muted" style={{ margin: '6px 4px 0' }}>只送末四碼和金額，驗證碼不會離開手機。沒付款成功的在待確認按「跳過」。</p>
       </Section>
 
-      <Section title="5. Email（隔天補漏）">
+      <Section title="6. Email（隔天補漏）">
         <div className="card small">
           查帳機器人每天晚上讀國泰「消費彙整通知」，補上實體刷卡、綁卡的 LINE Pay 這些，順便補店名和銀行的消費類別。要在 GitHub 的 stock-auto-accounting › Settings › Secrets 設 <code>GREENLEDGER_TOKEN</code>（貼一組記帳碼）。
         </div>

@@ -299,6 +299,17 @@ insert into public.transactions (type, occurred_at, account_id, amount, category
   'expense', (payload->>'at')::timestamptz, 'b0000000-0000-0000-0000-0000000000cc', 300, 'cb000000-0000-0000-0000-000000000001', 'card', id
   from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 300;
 select t.ok((select status::text from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 300) = 'confirmed', '刷卡：確認後待確認變成已確認');
+select t.ok((select public.card_parse_notice('【刷卡通知】金額NT$1,029元 卡號末四碼1234於 2026/01/02 10:17 在測試便利商店某某店刷卡，點擊查看消費明細'))
+  = '{"amount":"1029","currency":"TWD","last4":"1234","at":"2026-01-02 10:17:00+08","merchant":"測試便利商店某某店"}'::jsonb, '刷卡：解析銀行推播（金額、末四碼、時間、店名）');
+select t.ok(public.card_parse_notice('【權益通知】青年專屬每月10次跨轉免手續費優惠') is null, '刷卡：行銷推播不收');
+select t.ok(public.card_parse_notice('【國泰世華通知】卡號末碼1234網路交易新臺幣TWD$300元，輸入驗證碼0012') is null, '刷卡：驗證碼簡訊不當成推播');
+select t.as_user(null);
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"text":"【刷卡通知】金額NT$77元 卡號末四碼1234於 2026/01/03 09:00 在測試咖啡刷卡"}'))->'results'->0->>'status' = 'pending', '刷卡：推播原文送進來進待確認');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"text":"【活動】刷卡滿千送百"}'))->'results'->0->>'status' = 'ignored', '刷卡：不是刷卡通知的推播回 ignored');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+select t.ok((select payload->>'merchant' = '測試咖啡' and payload->>'account_id' = 'b0000000-0000-0000-0000-0000000000cc' and payload->'vias' = '["notify"]'
+               from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 77), '刷卡：推播那筆有店名、對到帳戶');
+select set_config('role', 'postgres', false);
 select set_config('role', 'postgres', false);
 
 -- ================= 固定收支分帳、平攤、訂閱 =================

@@ -11,7 +11,7 @@ import { describe, splitMine } from '../lib/recurring.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { expiringSoon } from '../lib/subscriptions.js';
 
-const VIA = { applepay: 'Apple Pay', sms: '簡訊', email: 'Email', shortcut: '捷徑' };
+const VIA = { notify: '推播', applepay: 'Apple Pay', sms: '簡訊', email: 'Email', shortcut: '捷徑' };
 const cardVia = (x) => (x?.vias ?? []).map((v) => VIA[v] ?? v).join('＋') || '刷卡';
 const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '');
 
