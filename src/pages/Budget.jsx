@@ -54,6 +54,7 @@ function useBudgetNumbers(month) {
 
 /** 首頁的預算卡 */
 export function BudgetCard({ month }) {
+  const { data } = useLedger();
   const { mt, me, perDay, perMonth, year } = useBudgetNumbers(month);
   if (!mt && !me) {
     return (

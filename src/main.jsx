@@ -15,7 +15,7 @@ class Crash extends Component {
       <div style={{ padding: 24, fontFamily: 'system-ui', lineHeight: 1.5 }}>
         <h2>畫面出錯了</h2>
         <p>請截圖這頁給維護的人。</p>
-        <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, background: '#eee', padding: 8, borderRadius: 8 }}>{String(err?.message ?? err)}{'\n'}{String(err?.stack ?? '').split('\n').slice(0, 6).join('\n')}</pre>
+        <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, background: '#eee', color: '#111', padding: 8, borderRadius: 8 }}>{String(err?.message ?? err)}{'\n'}{String(err?.stack ?? '').split('\n').slice(0, 6).join('\n')}</pre>
         <button type="button" onClick={() => location.reload()} style={{ padding: '10px 16px', fontSize: 16 }}>重新整理</button>
       </div>
     );
