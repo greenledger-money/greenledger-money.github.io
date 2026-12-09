@@ -2,7 +2,7 @@
 
 取代 CWMoney 的記帳網頁 app（PWA）。iPhone 用 Safari 打開網址、按「加入主畫面」就能當 app 用，Android 用 Chrome 安裝。
 
-網址：https://greenledger-money.github.io
+網址：https://mountneyy.github.io
 
 - **前端**：React 19，用 Bun 打包，GitHub Pages 部署
 - **資料庫與登入**：Supabase（Postgres＋Auth），Email 註冊，可以綁定 Passkey（Face ID）
