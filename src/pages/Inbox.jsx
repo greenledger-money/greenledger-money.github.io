@@ -4,7 +4,7 @@ import { useLedger } from '../store.jsx';
 import { Page, Section, back, useAction, useUI } from '../ui/kit.jsx';
 
 /** 產生一組新的記帳碼：亂數 32 bytes（base64url），資料庫只存 sha256 */
-async function newToken() {
+export async function newToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));

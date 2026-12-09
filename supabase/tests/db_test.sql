@@ -270,6 +270,37 @@ select t.ok((select last_used_at is not null from public.inbox_tokens limit 1), 
 select set_config('role', 'postgres', false);
 select t.ok((select count(*) from public.transactions where source = 'shortcut' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0, '捷徑不會寫到別人帳上');
 
+-- ================= 刷卡自動記帳 =================
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+insert into public.accounts (id, name, type, card_keys) values ('b0000000-0000-0000-0000-0000000000cc', 'B 卡', 'credit_card', '{1234,國泰 Cube}');
+insert into public.transactions (type, occurred_at, account_id, amount, category_id, source) values
+  ('expense', '2026-12-06 09:00+08', 'b0000000-0000-0000-0000-0000000000cc', 168, 'cb000000-0000-0000-0000-000000000001', 'manual');
+insert into public.transactions (type, occurred_at, account_id, amount, category_id, counterparty) values
+  ('expense', '2026-11-01 09:00+08', 'b0000000-0000-0000-0000-00000000000c', 500, 'cb000000-0000-0000-0000-000000000001', '全聯');
+insert into public.profiles (settings) values ('{"bankCatMap":{"加油站":"cb000000-0000-0000-0000-000000000001"}}')
+  on conflict (user_id) do update set settings = public.profiles.settings || excluded.settings;
+select t.as_user(null);
+select t.throws($$select public.inbox_add_card('wrong-token-0123456789-0123456789-0123', '{"amount":"1"}')$$, '記帳碼不對', '刷卡：記帳碼錯的不能寫');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"via":"applepay","amount":"NT$45","merchant":"7-ELEVEN","card":"國泰 Cube","at":"2026-12-06T12:26:00+08:00"}'))->'results'->0->>'status' = 'pending', '刷卡：Apple Pay 進待確認');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"items":[{"via":"email","amount":"45","merchant":"OP錢包統一超商","last4":"1234","mobile4":"9999","at":"2026-12-06T12:26:00+08:00","bank_category":"超市/量販","ref":"e1"}]}'))->'results'->0->>'status' = 'merged', '刷卡：同一筆的 Email 跟 Apple Pay 合併');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"items":[{"via":"email","amount":"168","last4":"1234","at":"2026-12-06T12:01:00+08:00","ref":"e2"}]}'))->'results'->0->>'status' = 'duplicate', '刷卡：當天手動記過同金額的不再進來');
+select t.ok((public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"via":"sms","amount":"300","last4":"1234"}'))->'results'->0->>'status' = 'pending', '刷卡：驗證碼簡訊（只有末四碼、金額）進待確認');
+select public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"items":[{"via":"email","amount":"200","last4":"1234","at":"2026-12-07T08:00:00+08:00","bank_category":"加油站","ref":"e3"},{"via":"email","amount":"350","merchant":"全 聯","last4":"1234","at":"2026-12-07T09:00:00+08:00","ref":"e4"},{"via":"email","amount":"0","ref":"e5"}]}');
+select public.inbox_add_card('b-token-0123456789-0123456789-0123456789', '{"items":[{"via":"email","amount":"200","last4":"1234","at":"2026-12-07T08:00:00+08:00","bank_category":"加油站","ref":"e3"}]}');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+select t.ok((select count(*) from public.pending_items where source = 'card') = 4, '刷卡：合併、重複、重送的不會多出來');
+select t.ok((select payload->>'merchant' = '7-ELEVEN' and payload->>'bank_category' = '超市/量販' and payload->>'account_id' = 'b0000000-0000-0000-0000-0000000000cc'
+               and payload->'vias' @> '["applepay","email"]' from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 45), '刷卡：合併後保留店名、補上銀行類別和帳戶');
+select t.ok((select payload->>'category_id' from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 200) = 'cb000000-0000-0000-0000-000000000001', '刷卡：用銀行消費類別的對應猜分類');
+select t.ok((select payload->>'category_id' from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 350) = 'cb000000-0000-0000-0000-000000000001', '刷卡：用同一家店上次的分類猜分類');
+select t.ok((select payload ? 'verification' or payload::text ~ '驗證碼' from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 300) = false, '刷卡：簡訊那筆沒有存原文');
+select t.ok((select count(*) from public.transactions where source = 'card') = 0, '刷卡：不會直接記帳');
+insert into public.transactions (type, occurred_at, account_id, amount, category_id, source, pending_item_id) select
+  'expense', (payload->>'at')::timestamptz, 'b0000000-0000-0000-0000-0000000000cc', 300, 'cb000000-0000-0000-0000-000000000001', 'card', id
+  from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 300;
+select t.ok((select status::text from public.pending_items where source = 'card' and (payload->>'amount')::numeric = 300) = 'confirmed', '刷卡：確認後待確認變成已確認');
+select set_config('role', 'postgres', false);
+
 -- ================= 固定收支分帳、平攤、訂閱 =================
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 select t.throws($$insert into public.transactions (type, account_id, to_account_id, amount, to_amount, spread_months) values ('transfer','b0000000-0000-0000-0000-00000000000c','b0000000-0000-0000-0000-00000000000c',1,1,3)$$,
@@ -380,7 +411,7 @@ select t.ok((select count(*) from public.transactions where user_id = 'aaaaaaaa-
         and (select count(*) from public.stock_trades where user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0
         and (select count(*) from public.pending_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0,
   '刪帳號：所有資料一起刪掉（含系統帳戶、系統分類）');
-select t.ok((select count(*) from public.accounts where user_id = 'bbbbbbbb-0000-0000-0000-000000000002') = 3, '刪帳號不影響其他人');
+select t.ok((select count(*) from public.accounts where user_id = 'bbbbbbbb-0000-0000-0000-000000000002') = 4, '刪帳號不影響其他人');
 
 
 -- ================= 異地還原：帳號刪掉後，用快照還原到一個新帳號（模擬新的 Supabase 專案重新註冊） =================

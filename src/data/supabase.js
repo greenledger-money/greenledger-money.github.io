@@ -114,6 +114,7 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
       remove: async (id) => { unwrap(await sb.from('inbox_tokens').delete().eq('id', id)); },
     },
     inboxUrl: `${url.replace(/\/$/, '')}/rest/v1/rpc/inbox_add`,
+    cardUrl: `${url.replace(/\/$/, '')}/rest/v1/rpc/inbox_add_card`,
     inboxKey: key,
 
     /** 多筆改成同樣的內容（一次 100 筆） */

@@ -8,7 +8,7 @@ import { uid } from '../lib/ledger.js';
 const KEY = 'ledger.demo.v1';
 
 const DEFAULTS = {
-  accounts: { currency: 'TWD', opening_balance: 0, hidden: false, sort_order: 0, system_key: null },
+  accounts: { currency: 'TWD', opening_balance: 0, hidden: false, sort_order: 0, system_key: null, card_keys: [] },
   categories: { parent_id: null, archived: false, sort_order: 0, system_key: null },
   transactions: {
     fx_rate: 1, to_account_id: null, to_amount: null, to_fx_rate: null, category_id: null, note: '',

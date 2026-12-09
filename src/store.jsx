@@ -379,6 +379,12 @@ export function LedgerProvider({ backend, user, children }) {
           if (form.type === 'transfer' && fee > 0) rows.push(buildFee({ transfer: row, fee, feeCategoryId: d.feeCat.id }));
         }
         await insertRows('transactions', rows);
+        // 刷卡自動記帳：記住「銀行消費類別 → 你的分類」，下次同類別自動帶入
+        const p = form.pending_item_id && T().pending_items.find((x) => x.id === form.pending_item_id);
+        const bc = p?.source === 'card' ? p.payload?.bank_category : null;
+        if (bc && base.category_id && (d.settings.bankCatMap ?? {})[bc] !== base.category_id) {
+          await updateSettings({ bankCatMap: { ...(d.settings.bankCatMap ?? {}), [bc]: base.category_id } });
+        }
       } else {
         const refunds = T().transactions.filter((t) => t.refund_of === original.id);
         if (refunds.length && form.type !== 'expense') throw new Error('這筆有退款，不能改成收入或轉帳');
@@ -436,6 +442,12 @@ export function LedgerProvider({ backend, user, children }) {
       const fee = form.foreign_fee_pct === '' || form.foreign_fee_pct == null ? null : Number(form.foreign_fee_pct);
       if (fee != null && !(fee >= 0 && fee <= 10)) throw new Error('海外交易手續費請填 0～10');
       if (form.type === 'credit_card' || original?.foreign_fee_pct != null) row.foreign_fee_pct = form.type === 'credit_card' ? fee : null;
+      // 刷卡自動記帳對應的卡：末四碼、錢包卡片名稱
+      if (form.card_text !== undefined) {
+        const keys = [...new Set(String(form.card_text).split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean))];
+        if (keys.length > 20) throw new Error('卡片最多 20 個');
+        if (keys.length || original?.card_keys?.length) row.card_keys = keys;
+      }
       if (original) return updateRow('accounts', original.id, row);
       return (await insertRows('accounts', [{ ...row, sort_order: d.accounts.length }]))[0];
     }

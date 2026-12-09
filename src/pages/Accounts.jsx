@@ -13,7 +13,9 @@ export function AccountSheet({ original, onClose }) {
   const { data, actions } = useLedger();
   const { confirm } = useUI();
   const [run, busy] = useAction();
-  const [f, setF] = useState(() => original ? { ...original, opening_balance: String(Number(original.opening_balance)) } : { name: '', type: 'bank', currency: 'TWD', opening_balance: '0', hidden: false });
+  const [f, setF] = useState(() => original
+    ? { ...original, opening_balance: String(Number(original.opening_balance)), card_text: (original.card_keys ?? []).join('、') }
+    : { name: '', type: 'bank', currency: 'TWD', opening_balance: '0', hidden: false, card_text: '' });
   const [err, setErr] = useState('');
   const used = original && (data.transactions.some((t) => t.account_id === original.id || t.to_account_id === original.id)
     || data.stock_trades.some((t) => t.brokerage_account_id === original.id || t.settlement_account_id === original.id));
@@ -53,6 +55,11 @@ export function AccountSheet({ original, onClose }) {
         {f.type === 'credit_card' && f.currency === 'TWD' && (
           <Field label="海外交易手續費（%）" hint="刷外幣時換算台幣會加上，一般是 1.5%">
             <input className="input num" inputMode="decimal" placeholder="1.5" value={f.foreign_fee_pct ?? ''} onChange={set('foreign_fee_pct')} />
+          </Field>
+        )}
+        {['credit_card', 'bank', 'e_payment'].includes(f.type) && (
+          <Field label="刷卡自動記帳" hint="卡號末四碼、Apple Pay 卡片名稱，用頓號分開">
+            <input className="input" value={f.card_text ?? ''} maxLength={200} onChange={set('card_text')} placeholder="例如：1234、國泰 Cube" />
           </Field>
         )}
         {f.type === 'brokerage' && <div className="notice">淨資產以股票市值計算。</div>}

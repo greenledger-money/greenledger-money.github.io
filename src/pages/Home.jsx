@@ -11,6 +11,10 @@ import { describe, splitMine } from '../lib/recurring.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { expiringSoon } from '../lib/subscriptions.js';
 
+const VIA = { applepay: 'Apple Pay', sms: '簡訊', email: 'Email', shortcut: '捷徑' };
+const cardVia = (x) => (x?.vias ?? []).map((v) => VIA[v] ?? v).join('＋') || '刷卡';
+const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '');
+
 export function PendingList() {
   const { data, actions } = useLedger();
   const { openEntry, openTrade, confirm, toast } = useUI();
@@ -27,6 +31,16 @@ export function PendingList() {
   }
   function openFromPending(p) {
     if (p.source === 'broker') { openTrade({ initial: { ...p.payload, pending_item_id: p.id } }); return; }
+    if (p.source === 'card') {
+      const x = p.payload ?? {};
+      openEntry({
+        initial: {
+          type: 'expense', amount: x.amount, note: x.merchant ?? '', occurred_at: x.at ?? new Date().toISOString(),
+          account_id: x.account_id ?? undefined, category_id: x.category_id ?? undefined, pending_item_id: p.id, source: 'card',
+        },
+      });
+      return;
+    }
     if (p.source === 'shortcut') {
       const x = p.payload ?? {};
       openEntry({
@@ -47,6 +61,16 @@ export function PendingList() {
       },
     });
   }
+  // 刷卡：帳戶、分類都猜到了，直接記
+  async function quickCard(p) {
+    const x = p.payload ?? {};
+    const acc = data.accById.get(x.account_id);
+    if (!acc || acc.currency !== 'TWD' || !data.tree.byId.get(x.category_id)) { openFromPending(p); return; }
+    await run(() => actions.saveTxn({
+      type: 'expense', amount: x.amount, account_id: acc.id, category_id: x.category_id, occurred_at: x.at, note: x.merchant ?? '',
+      fx_rate: 1, is_exception: false, pending_item_id: p.id, source: 'card',
+    }), '已記好');
+  }
   async function skip(p) {
     if (await confirm('跳過這次，不記帳？', { ok: '跳過' })) run(() => actions.skipPending(p), '已跳過');
   }
@@ -57,12 +81,16 @@ export function PendingList() {
         {data.pending.map((p) => {
           const rule = data.recurring_rules.find((r) => r.id === p.recurring_id);
           const acc = data.accById.get(rule?.account_id ?? p.payload?.brokerage_account_id);
-          const inbox = p.source === 'shortcut';
-          const title = p.source === 'broker'
+          const card = p.source === 'card';
+          const inbox = p.source === 'shortcut' || card;
+          const cardAcc = card ? data.accById.get(p.payload?.account_id) : null;
+          const title = card ? (p.payload?.merchant || p.payload?.bank_category || '刷卡')
+            : p.source === 'broker'
             ? `${p.payload?.side === 'sell' ? '賣出' : '買進'} ${p.payload?.symbol ?? ''} ${p.payload?.name ?? ''}`
             : p.source === 'shortcut' ? (p.payload?.note || p.payload?.category || '捷徑記的一筆')
               : rule?.name ?? '固定收支';
-          const sub = p.source === 'broker' ? `券商成交 · ${p.payload?.shares ?? '?'} 股 @ ${p.payload?.price ?? '?'}`
+          const sub = card ? `${cardVia(p.payload)} · ${timeOf(p.payload?.at)} · ${cardAcc?.name ?? (p.payload?.last4 ? `末四碼 ${p.payload.last4}` : p.payload?.card || '帳戶未知')}`
+            : p.source === 'broker' ? `券商成交 · ${p.payload?.shares ?? '?'} 股 @ ${p.payload?.price ?? '?'}`
             : p.source === 'shortcut' ? `捷徑${p.payload?.category ? ` · ${p.payload.category}（找不到這個分類）` : ''}`
               : `${describe(rule)}${rule?.split ? ` · 分帳 · 總額 ${fmt(rule.amount)}` : ''} · ${acc?.name ?? ''}`;
           return (
@@ -77,6 +105,7 @@ export function PendingList() {
                 <button className="btn small" onClick={() => skip(p)} disabled={busy}>跳過</button>
                 <button className="btn small" onClick={() => openFromPending(p)} disabled={busy}>{p.source === 'broker' ? '檢查後確認' : inbox ? '確認' : '改金額'}</button>
                 {p.source === 'recurring' && <button className="btn small primary" onClick={() => quickConfirm(p)} disabled={busy}>確認</button>}
+                {card && p.payload?.account_id && p.payload?.category_id && <button className="btn small primary" onClick={() => quickCard(p)} disabled={busy}>記好</button>}
               </div>
             </div>
           );
