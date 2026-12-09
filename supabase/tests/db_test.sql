@@ -363,6 +363,20 @@ select t.ok((select (payload->>'auto')::boolean and payload->>'brokerage_account
 select t.ok((select not (payload->>'auto')::boolean from public.pending_items where dedupe_key = 'trade:US-70066837'), '機器人：沒有美股證券戶 → 留在待確認');
 select set_config('role', 'postgres', false);
 select t.ok((select count(*) from public.pending_items where dedupe_key like 'trade:%' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001') = 0, '機器人：不會寫到別人帳上');
+select t.as_user(null);
+create temp table t_div as select public.inbox_add_trades('b-token-0123456789-0123456789-0123456789', $j$[
+  {"market":"TW","symbol":"00830","side":"dividend","trade_date":"2026-09-22","gross":"120","net":"110","currency":"TWD","order_no":"DIV-1"},
+  {"market":"TW","symbol":"00830","side":"dividend","trade_date":"2026-09-22","gross":"120","net":"110","currency":"TWD","order_no":"DIV-1"},
+  {"market":"TW","symbol":"00830","side":"dividend","trade_date":"2026-09-23","gross":"5","net":"9","currency":"TWD"},
+  {"market":"TW","symbol":"","side":"dividend","trade_date":"2026-09-23","gross":"5","net":"4","currency":"TWD"}
+]$j$) as r;
+select t.ok((select array_agg(e->>'status' order by n) from t_div, jsonb_array_elements(r->'items') with ordinality as x(e, n))
+  = array['queued','duplicate','invalid','invalid'], '機器人股息：資料齊全自動入帳、重送不重複、實拿大於總額或沒代號的拒收');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+select t.ok((select payload->>'kind' = 'dividend' and (payload->>'gross')::numeric = 120 and (payload->>'net')::numeric = 110
+               and payload->>'settlement_account_id' = 'b0000000-0000-0000-0000-0000000000b2'
+             from public.pending_items where dedupe_key like 'div:%'), '機器人股息：記下總額、實拿、交割戶');
+select set_config('role', 'postgres', false);
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 -- 朋友欠款：交易可以記「誰」
 insert into public.transactions (type, account_id, amount, category_id, counterparty) values ('expense','b0000000-0000-0000-0000-00000000000c', 10, 'cb000000-0000-0000-0000-000000000001', '小明');

@@ -161,7 +161,8 @@ export function DividendSheet({ original, initial = {}, onClose }) {
     brokerage_account_id: brk?.id ?? null, market: src.market ?? marketOfAccount(brk), symbol: src.symbol ?? '',
     pay_date: src.pay_date ?? todayStr(), gross: src.gross != null ? String(src.gross) : '', withholding: src.withholding != null ? String(src.withholding) : '',
     nhi_premium: src.nhi_premium != null ? String(src.nhi_premium) : '',
-    deposit_account_id: txn?.account_id ?? null, note: src.note ?? '',
+    deposit_account_id: txn?.account_id ?? src.deposit_account_id ?? null, note: src.note ?? '',
+    pending_item_id: original ? null : src.pending_item_id ?? null,
   });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));

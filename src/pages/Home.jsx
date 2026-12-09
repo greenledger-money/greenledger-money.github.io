@@ -5,7 +5,8 @@ import { useLedger, remember } from '../store.jsx';
 import { Empty, EyeButton, Icon, Money, Page, Section, Tile, go, useAction, useBal, useUI } from '../ui/kit.jsx';
 import { TxnRow } from '../ui/TxnList.jsx';
 import { counts, summarize, twdOf } from '../lib/ledger.js';
-import { fmt } from '../lib/money.js';
+import { fmt, round2 } from '../lib/money.js';
+import { DividendSheet } from './Stocks.jsx';
 import { addDays, dayLabel, localDate, monthRange, parseYmd, todayStr } from '../lib/dates.js';
 import { describe, splitMine } from '../lib/recurring.js';
 import { useBackupHealth } from '../ui/useBackup.js';
@@ -19,6 +20,7 @@ export function PendingList() {
   const { data, actions } = useLedger();
   const { openEntry, openTrade, confirm, toast } = useUI();
   const [run, busy] = useAction();
+  const [divSheet, setDivSheet] = useState(null);   // 機器人送來的股息：打開股利表單確認
   if (!data.pending.length) return null;
   const today = todayStr();
 
@@ -30,6 +32,12 @@ export function PendingList() {
     else if (r === 'done') toast('已確認');
   }
   function openFromPending(p) {
+    if (p.source === 'broker' && p.payload?.kind === 'dividend') {
+      const x = p.payload;
+      setDivSheet({ brokerage_account_id: x.brokerage_account_id, market: x.market, symbol: x.symbol, pay_date: x.pay_date, gross: x.gross,
+        withholding: round2(Number(x.gross) - Number(x.net)), nhi_premium: 0, deposit_account_id: x.settlement_account_id, note: '查帳機器人', pending_item_id: p.id });
+      return;
+    }
     if (p.source === 'broker') { openTrade({ initial: { ...p.payload, pending_item_id: p.id } }); return; }
     if (p.source === 'card') {
       const x = p.payload ?? {};
@@ -85,11 +93,13 @@ export function PendingList() {
           const inbox = p.source === 'shortcut' || card;
           const cardAcc = card ? data.accById.get(p.payload?.account_id) : null;
           const title = card ? (p.payload?.merchant || p.payload?.bank_category || '刷卡')
+            : p.source === 'broker' && p.payload?.kind === 'dividend' ? `${p.payload.symbol} 股息`
             : p.source === 'broker'
             ? `${p.payload?.side === 'sell' ? '賣出' : '買進'} ${p.payload?.symbol ?? ''} ${p.payload?.name ?? ''}`
             : p.source === 'shortcut' ? (p.payload?.note || p.payload?.category || '捷徑記的一筆')
               : rule?.name ?? '固定收支';
           const sub = card ? `${cardVia(p.payload)} · ${timeOf(p.payload?.at)} · ${cardAcc?.name ?? (p.payload?.last4 ? `末四碼 ${p.payload.last4}` : p.payload?.card || '帳戶未知')}`
+            : p.source === 'broker' && p.payload?.kind === 'dividend' ? `實拿 ${p.payload.net} ${p.payload.currency}（稅前 ${p.payload.gross}）`
             : p.source === 'broker' ? `券商成交 · ${p.payload?.shares ?? '?'} 股 @ ${p.payload?.price ?? '?'}`
             : p.source === 'shortcut' ? `捷徑${p.payload?.category ? ` · ${p.payload.category}（找不到這個分類）` : ''}`
               : `${describe(rule)}${rule?.split ? ` · 分帳 · 總額 ${fmt(rule.amount)}` : ''} · ${acc?.name ?? ''}`;
@@ -111,6 +121,7 @@ export function PendingList() {
           );
         })}
       </div>
+      {divSheet && <DividendSheet initial={divSheet} onClose={() => setDivSheet(null)} />}
     </Section>
   );
 }

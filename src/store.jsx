@@ -638,7 +638,7 @@ export function LedgerProvider({ backend, user, children }) {
         await updateRow('transactions', original.transaction_id, txn);
         return updateRow('dividends', original.id, div);
       }
-      const [t] = await insertRows('transactions', [{ id: uid(), ...txn }]);
+      const [t] = await insertRows('transactions', [{ id: uid(), ...txn, pending_item_id: form.pending_item_id ?? null }]);
       try {
         return (await insertRows('dividends', [{ ...div, transaction_id: t.id }]))[0];
       } catch (e) { await removeRows('transactions', [t.id]); throw e; }
@@ -701,6 +701,14 @@ export function LedgerProvider({ backend, user, children }) {
      */
     async function applyBrokerPending(item) {
       const p = item.payload ?? {};
+      // 股息：記成股利（交割戶收入）；預扣稅＝總額－實拿
+      if (p.kind === 'dividend') {
+        return saveDividend({
+          brokerage_account_id: p.brokerage_account_id, market: p.market, symbol: p.symbol, pay_date: p.pay_date,
+          gross: p.gross, withholding: round2(Number(p.gross) - Number(p.net)), nhi_premium: 0, currency: p.currency,
+          deposit_account_id: p.settlement_account_id, note: '查帳機器人', pending_item_id: item.id,
+        });
+      }
       const saved = await saveTrade(botTradeForm(p, item.id, d.settings));
       const points = Number(p.points) || 0;
       if (points > 0 && saved.settlement_account_id) {
