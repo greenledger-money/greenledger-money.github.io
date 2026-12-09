@@ -3,6 +3,11 @@ import { useMemo, useState } from 'react';
 import { useLedger } from '../store.jsx';
 import { Field, Page, Section, back, go, useUI } from '../ui/kit.jsx';
 import { analyzeCW, buildImport, catKey, guessAdvance } from '../lib/cwimport.js';
+import { analyzeMoneyPlus, findMoneyPlusHeader } from '../lib/moneyplus.js';
+import { readTable } from '../lib/sheetfile.js';
+
+// 支援的來源 App
+const SOURCES = { cw: { name: 'CW', source: 'cw_import' }, moneyplus: { name: 'Money+', source: 'moneyplus_import' } };
 import { ACCOUNT_TYPES, computeBalances, uid } from '../lib/ledger.js';
 import { CURRENCIES, fmt, num, round2 } from '../lib/money.js';
 import { friendlyError } from '../data/errors.js';
@@ -27,18 +32,17 @@ export default function Import() {
   const [rename, setRename] = useState({}); // `${kind}|${主分類}` → 新名稱
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
-  const prevImported = data.transactions.filter((t) => t.source === 'cw_import').length;
+  const src = SOURCES[plan?.format ?? 'cw'];
+  const prevCounts = Object.fromEntries(Object.entries(SOURCES).map(([k, v]) => [k, data.transactions.filter((t) => t.source === v.source).length]));
 
   async function onFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     setErr('');
     try {
-      // CW 有的版本匯出 Big5：UTF-8 讀出來沒有「日期」欄位就改用 Big5 再試一次
-      const buf = await file.arrayBuffer();
-      let text = new TextDecoder('utf-8').decode(buf);
-      if (!text.includes('日期')) { try { const big5 = new TextDecoder('big5').decode(buf); if (big5.includes('日期')) text = big5; } catch { /* 瀏覽器不支援 Big5 就算了 */ } }
-      const p = analyzeCW(text);
+      // CSV（UTF-8 或 Big5）或 Excel；有 Money+ 的表頭就當 Money+，不然當 CW
+      const rows = await readTable(await file.arrayBuffer());
+      const p = findMoneyPlusHeader(rows) >= 0 ? analyzeMoneyPlus(rows) : { ...analyzeCW(rows), format: 'cw' };
       setPlan(p);
       const a = {};
       for (const x of p.accounts) {
@@ -84,7 +88,7 @@ export default function Import() {
 
   function checkAccounts() {
     for (const [name, a] of Object.entries(acc)) {
-      if (a.current === '' || Number.isNaN(Number(String(a.current).replace(/,/g, '')))) return `請填「${name}」在 CW 的目前餘額`;
+      if (a.current === '' || Number.isNaN(Number(String(a.current).replace(/,/g, '')))) return `請填「${name}」在 ${src.name} 的目前餘額`;
       if (needRate[name] && !(Number(a.fallback) > 0)) return `「${name}」有些日期找不到 ${needRate[name]} 匯率，請填一個備用匯率`;
     }
     const newNames = Object.entries(acc).filter(([, a]) => a.target === 'new').map(([n]) => n);
@@ -96,7 +100,7 @@ export default function Import() {
   async function runImport() {
     setErr('');
     if (!data.friendsOwe || !data.feeCat) { setErr('找不到系統帳戶或分類，請重新整理'); return; }
-    const ok = await confirm(`要匯入 ${plan.items.length} 筆（轉帳 ${plan.stats.transfers} 組）。舊帳時間統一設成 00:00，地址不匯入。開始？`, { ok: '開始匯入' });
+    const ok = await confirm(`要匯入 ${plan.items.length} 筆（轉帳 ${plan.stats.transfers} 組）。${plan.format === 'cw' ? '舊帳時間統一設成 00:00，地址不匯入。' : ''}開始？`, { ok: '開始匯入' });
     if (!ok) return;
     try {
       setProgress({ label: '建立帳戶', done: 0, total: 1 });
@@ -132,13 +136,13 @@ export default function Import() {
       // 3. 交易
       const { txns, problems } = buildImport({
         items: plan.items, accountOf: (n) => byName[n], categoryOf: (k) => catId[k],
-        advanceOf: (k) => (cat[k] === 'normal' ? null : cat[k]), friendsOwe: data.friendsOwe, feeCategoryId: data.feeCat.id,
+        advanceOf: (k) => (cat[k] === 'normal' ? null : cat[k]), friendsOwe: data.friendsOwe, feeCategoryId: data.feeCat.id, source: src.source,
         rateFor: (a, d) => data.fx.rateOn(a.currency, d) ?? (Number(Object.entries(acc).find(([n]) => byName[n]?.id === a.id)?.[1].fallback) || null),
       });
       setProgress({ label: '寫入交易', done: 0, total: txns.length });
       await actions.bulkInsert('transactions', txns, (done, total) => setProgress({ label: '寫入交易', done, total }));
 
-      // 4. 期初餘額＝CW 目前餘額 − 流水加總（含這個帳戶原本就有的交易）
+      // 4. 期初餘額＝原本 App 的目前餘額 − 流水加總（含這個帳戶原本就有的交易）
       setProgress({ label: '計算期初餘額', done: 0, total: 1 });
       const allTx = [...data.transactions, ...txns];
       const flows = computeBalances(Object.values(byName).map((a) => ({ id: a.id, opening_balance: 0 })), allTx, null);
@@ -153,36 +157,36 @@ export default function Import() {
       toast('匯入完成');
     } catch (ex) {
       setProgress(null);
-      setErr(`匯入中斷：${friendlyError(ex)}。可以用「刪除之前匯入的資料」清掉後重來。`);
+      setErr(`匯入中斷：${friendlyError(ex)}。可以用「刪除之前從 ${src.name} 匯入的」清掉後重來。`);
     }
   }
 
-  async function removePrevious() {
-    if (!(await confirm(`刪除之前從 CW 匯入的 ${prevImported} 筆交易？帳戶和分類會保留。`, { ok: '刪除', danger: true }))) return;
-    try { await backend.removeImported(); await actions.reload(); toast('已刪除'); } catch (ex) { toast(friendlyError(ex)); }
+  async function removePrevious(k) {
+    if (!(await confirm(`刪除之前從 ${SOURCES[k].name} 匯入的 ${prevCounts[k]} 筆交易？帳戶和分類會保留。`, { ok: '刪除', danger: true }))) return;
+    try { await backend.removeImported(SOURCES[k].source); await actions.reload(); toast('已刪除'); } catch (ex) { toast(friendlyError(ex)); }
   }
 
   return (
-    <Page title="從 CWMoney 匯入" onBack={() => back('more')}>
+    <Page title="從其他 App 匯入" onBack={() => back('more')}>
       {step === 1 && (
         <>
           <div className="card prose">
-            <p style={{ marginTop: 0 }}>選擇 CWMoney 匯出的 CSV（UTF-8），匯入前會先預覽。</p>
+            <p style={{ marginTop: 0 }}>選擇 CWMoney 或 Money+ 匯出的檔案（CSV 或 Excel），會自動判斷是哪一個，匯入前先預覽。</p>
             <ul>
-              <li>三行一組的轉帳會還原成一筆轉帳；手續費大於 0 另記一筆「其他支出-手續費」</li>
-              <li>你填各帳戶在 CW 的<b>目前餘額</b>，程式反推期初餘額</li>
+              <li>你填各帳戶在原本 App 的<b>目前餘額</b>，程式反推期初餘額</li>
               <li>代墊類分類（例如「借錢」）可以改記成「朋友欠我」轉帳</li>
-              <li>CW 只有日期：時間統一設成 00:00；地址、發票、專案不匯入</li>
+              <li>CW：三行一組的轉帳還原成一筆；時間統一 00:00</li>
+              <li>Money+：保留時間；成員、帳本不匯入</li>
             </ul>
           </div>
-          <Field label="選擇 CW 匯出的 CSV"><input className="input" type="file" accept=".csv,text/csv" onChange={onFile} /></Field>
+          <Field label="選擇匯出的檔案"><input className="input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} /></Field>
           {err && <div className="error" role="alert">{err}</div>}
-          {prevImported > 0 && (
-            <div className="notice warn row-flex wrap">
-              <span className="grow">之前已經匯入過 {prevImported} 筆。重新匯入前建議先刪掉，以免重複。</span>
-              <button className="btn small danger" onClick={removePrevious}>刪除之前匯入的資料</button>
+          {Object.entries(SOURCES).filter(([k]) => prevCounts[k] > 0).map(([k, v]) => (
+            <div key={k} className="notice warn row-flex wrap">
+              <span className="grow">之前已經從 {v.name} 匯入過 {prevCounts[k]} 筆。重新匯入前建議先刪掉，以免重複。</span>
+              <button className="btn small danger" onClick={() => removePrevious(k)}>刪除之前從 {v.name} 匯入的</button>
             </div>
-          )}
+          ))}
         </>
       )}
 
@@ -226,7 +230,7 @@ export default function Import() {
                       </select>
                     </div>
                   )}
-                  <input className="input num" inputMode="decimal" placeholder={`CW 目前餘額（${cur}）`} value={a.current} onChange={(e) => upd({ current: e.target.value })} aria-label="目前餘額" />
+                  <input className="input num" inputMode="decimal" placeholder={`${src.name} 目前餘額（${cur}）`} value={a.current} onChange={(e) => upd({ current: e.target.value })} aria-label="目前餘額" />
                   {needRate[x.name] && (
                     <input className="input num" inputMode="decimal" placeholder={`找不到當天匯率時用的 ${needRate[x.name]} 匯率`} value={a.fallback} onChange={(e) => upd({ fallback: e.target.value })} aria-label="備用匯率" />
                   )}
@@ -293,7 +297,7 @@ export default function Import() {
           {result.problems.length > 0 && (
             <details><summary style={{ color: 'var(--warn)' }}>{result.problems.length} 筆沒有匯入</summary><ul className="small">{result.problems.map((p) => <li key={p}>{p}</li>)}</ul></details>
           )}
-          <p>CW 只有股票損益、沒有買賣明細，請到股票頁用「期初持股」輸入目前的股數和均價。</p>
+          <p>{src.name} 沒有股票買賣明細，有股票的話請到股票頁用「期初持股」輸入目前的股數和均價。</p>
           <div className="grid2">
             <button className="btn" onClick={() => go('accounts')}>看帳戶</button>
             <button className="btn primary" onClick={() => go('stocks')}>輸入期初持股</button>

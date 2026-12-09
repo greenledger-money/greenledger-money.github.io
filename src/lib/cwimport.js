@@ -22,9 +22,9 @@ export function normDate(s) {
 const isYes = (s) => /^(yes|y|true|是|1)$/i.test(String(s ?? '').trim());
 export const isFeeRow = (r) => /手續費/.test(r.sub) || /手續費/.test(r.main) || /^結帳/.test(r.main);
 
-/** 讀 CSV → 一列一筆紀錄 */
-export function parseCW(text) {
-  const rows = parseCSV(text);
+/** 讀 CSV → 一列一筆紀錄（也可以直接給已經讀好的表格） */
+export function parseCW(input) {
+  const rows = typeof input === 'string' ? parseCSV(input) : input;
   if (rows.length < 2) throw new Error('檔案是空的');
   const header = rows[0].map((h) => h.trim());
   const col = {};
@@ -100,9 +100,14 @@ export function groupCW(records) {
 export const catKey = (kind, main, sub) => `${kind}|${main}|${sub}`;
 
 /** 整理出帳戶、分類清單，給匯入精靈顯示 */
-export function analyzeCW(text) {
-  const { records, errors } = parseCW(text);
+export function analyzeCW(input) {
+  const { records, errors } = parseCW(input);
   const { items, transfers, fees, warnings } = groupCW(records);
+  return summarizeItems({ items, records, transfers, fees, warnings: [...errors, ...warnings] });
+}
+
+/** 匯入項目 → 帳戶、分類、統計（CW 和 Money+ 共用） */
+export function summarizeItems({ items, records, transfers, fees = 0, warnings = [] }) {
   const accounts = new Map();
   const touch = (name, date) => {
     if (!name) return;
@@ -127,7 +132,7 @@ export function analyzeCW(text) {
     accounts: [...accounts.values()].sort((a, b) => b.count - a.count),
     categories: [...categories.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.count - a.count),
     stats: { rows: records.length, transfers, fees, from: dates[0], to: dates[dates.length - 1] },
-    warnings: [...errors, ...warnings],
+    warnings,
   };
 }
 
@@ -146,18 +151,29 @@ export function guessAdvance(c) {
  * advanceOf(key)  → 'lend' | 'repay' | null（代墊類分類改記成「朋友欠我」轉帳）
  * rateFor(account, date) → 外幣帳戶的匯率（CW 的金額都是當台幣記的，要換回外幣）
  */
-export function buildImport({ items, accountOf, categoryOf, advanceOf, friendsOwe, feeCategoryId, rateFor }) {
+export function buildImport({ items, accountOf, categoryOf, advanceOf, friendsOwe, feeCategoryId, rateFor, source = 'cw_import' }) {
   const txns = [];
   const problems = [];
-  const conv = (acc, twdAmount, date) => {
-    if (acc.currency === 'TWD') return { amount: round2(twdAmount), rate: 1 };
+  let cur = null; // 這一筆紀錄的幣別（Money+ 有；CW 沒有，金額都是台幣）
+  const conv = (acc, amount, date) => {
+    if (cur && cur === acc.currency) {
+      if (acc.currency === 'TWD') return { amount: round2(amount), rate: 1 };
+      const r = rateFor(acc, date);
+      if (!r) throw new Error(`「${acc.name}」${date} 沒有匯率`);
+      return { amount: round2(amount), rate: r };
+    }
+    if (cur && cur !== 'TWD') throw new Error(`紀錄是 ${cur}，帳戶「${acc.name}」是 ${acc.currency}，對不起來`);
+    if (acc.currency === 'TWD') return { amount: round2(amount), rate: 1 };
     const rate = rateFor(acc, date);
     if (!rate) throw new Error(`「${acc.name}」${date} 沒有匯率`);
-    return { amount: round2(twdAmount / rate), rate };
+    return { amount: round2(amount / rate), rate };
   };
-  const base = (date, note) => ({ occurred_at: startOfDayIso(date), note: (note ?? '').slice(0, 500), is_exception: false, source: 'cw_import' });
+  let at = null; // 有時間就用（Money+），沒有就 00:00（CW）
+  const base = (date, note) => ({ occurred_at: at ?? startOfDayIso(date), note: (note ?? '').slice(0, 500), is_exception: false, source });
 
   for (const it of items) {
+    cur = it.currency ?? null;
+    at = it.at ?? null;
     try {
       if (it.type === 'transfer') {
         const from = accountOf(it.from); const to = accountOf(it.to);

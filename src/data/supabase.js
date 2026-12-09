@@ -132,9 +132,9 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
       }
     },
 
-    /** 刪掉之前從 CW 匯入的交易（重新匯入用） */
-    async removeImported() {
-      unwrap(await sb.from('transactions').delete().eq('source', 'cw_import'));
+    /** 刪掉之前從某個 App 匯入的交易（重新匯入用）；source：'cw_import'｜'moneyplus_import' */
+    async removeImported(source = 'cw_import') {
+      unwrap(await sb.from('transactions').delete().eq('source', source));
     },
   };
 }

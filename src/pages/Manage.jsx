@@ -24,7 +24,7 @@ export function useMoreLinks() {
     ['subscriptions', 'calendar', '訂閱', data.subscriptions.length ? `${data.subscriptions.length} 個` : ''],
     ['categories', 'tag', '分類', ''],
     ['inbox', 'phone', 'iPhone 捷徑', 'Siri 記一筆'],
-    ['import', 'upload', '從 CWMoney 匯入', ''],
+    ['import', 'upload', '從其他 App 匯入', 'CWMoney、Money+'],
     ['export', 'download', '匯出 CSV', ''],
     ['settings', 'gear', '設定', user.demo ? '試用模式' : user.email],
   ];

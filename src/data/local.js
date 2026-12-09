@@ -156,8 +156,8 @@ export function createLocalBackend() {
       return clone(row);
     },
 
-    async removeImported() {
-      const ids = T('transactions').filter((t) => t.source === 'cw_import').map((t) => t.id);
+    async removeImported(source = 'cw_import') {
+      const ids = T('transactions').filter((t) => t.source === source).map((t) => t.id);
       return this.remove('transactions', ids);
     },
 
