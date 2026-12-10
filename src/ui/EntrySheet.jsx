@@ -350,7 +350,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   );
   const advRows = (
     <>
-      {type === 'expense' && !original && !initial.pending_item_id && (
+      {type === 'expense' && !original && (
         <div className="frow"><span className="lbl">分帳</span><span className="grow small muted">代墊，朋友之後還款</span><Toggle label="分帳" checked={split} onChange={(v) => { setSplit(v); if (v) setActive('mine'); else setActive((a) => (a === 'mine' ? null : a)); }} /></div>
       )}
       {type !== 'transfer' && (
