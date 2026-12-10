@@ -19,8 +19,6 @@ const STOOQ_URL = (sym) => `https://stooq.com/q/l/?s=${encodeURIComponent(sym.to
 const YAHOO_URL = (sym) => `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=5d&interval=1d`;
 const CURRENCIES = ['USD', 'JPY', 'EUR', 'CNY', 'HKD', 'GBP', 'AUD', 'CAD', 'SGD', 'KRW', 'CHF', 'NZD', 'THB'];
 
-/** 台北時間的今天 'YYYY-MM-DD' */
-
 // 加密帳號的 stock_trades 代號是佔位值（Z＋10 碼），真正的代號由 app 回報到 tracked_symbols
 export const isPlaceholder = (sym) => /^Z[0-9A-Z]{10}$/.test(sym ?? '');
 export async function heldSymbols(rest, market) {
@@ -31,6 +29,7 @@ export async function heldSymbols(rest, market) {
   return [...new Set([...(held ?? []), ...(tracked ?? [])].map((r) => r.symbol.toUpperCase()).filter((x) => !isPlaceholder(x)))];
 }
 
+/** 台北時間的今天 'YYYY-MM-DD' */
 export const taipeiToday = (now = new Date()) => new Date(now.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
 
 /** '1151124'（民國）或 '20261124' 或 '2026-11-24' → '2026-11-24' */
