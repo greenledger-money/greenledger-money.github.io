@@ -58,8 +58,8 @@ const P = {
 /** 每張表：加密的欄位 → 佔位值 */
 export const SECRET_FIELDS = {
   profiles: { settings: P.obj },
-  accounts: { name: P.name, opening_balance: P.zero, card_keys: P.arr },
-  categories: { name: P.name },
+  accounts: { name: P.name, opening_balance: P.zero, card_keys: P.arr, icon: P.nul },
+  categories: { name: P.name, icon: P.nul },
   transactions: { amount: P.zero, fx_rate: P.one, to_amount: P.zero, to_fx_rate: P.one, note: P.empty, counterparty: P.nul, orig_currency: P.nul, orig_amount: P.nul },
   templates: { name: P.name, amount: P.zero, note: P.empty },
   recurring_rules: { name: P.name, amount: P.zero, note: P.empty, split: P.nul },

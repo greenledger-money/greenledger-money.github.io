@@ -452,12 +452,17 @@ export function LedgerProvider({ backend, user, children }) {
         if (keys.length > 20) throw new Error('卡片最多 20 個');
         if (keys.length || original?.card_keys?.length) row.card_keys = keys;
       }
+      // 同名檢查（加密帳號的名稱在資料庫是亂碼，資料庫擋不到，要在這裡擋）
+      if (T().accounts.some((a) => a.id !== original?.id && a.name === row.name)) throw new Error('已經有同名的帳戶');
       if (original) return updateRow('accounts', original.id, row);
       return (await insertRows('accounts', [{ ...row, sort_order: d.accounts.length }]))[0];
     }
 
     async function saveCategory(form, original) {
       const row = { name: form.name.trim(), parent_id: form.parent_id || null, kind: form.kind, archived: !!form.archived, icon: form.icon || null };
+      if (T().categories.some((c) => c.id !== original?.id && c.name === row.name && c.kind === row.kind && (c.parent_id ?? null) === row.parent_id)) {
+        throw new Error('同一層已經有同名的分類');
+      }
       if (original) return updateRow('categories', original.id, row);
       return (await insertRows('categories', [{ ...row, sort_order: 50 }]))[0];
     }
@@ -655,6 +660,9 @@ export function LedgerProvider({ backend, user, children }) {
     }
 
     async function saveManualPrice({ market, symbol, price_date, close }) {
+      // 同一天已經有就更新（加密帳號的代號在資料庫是亂碼，不能靠資料庫比對）
+      const old = T().manual_prices.find((p) => p.market === market && p.symbol === symbol && p.price_date === price_date);
+      if (old) return updateRow('manual_prices', old.id, { close: Number(close) });
       return (await insertRows('manual_prices', [{ market, symbol, price_date, close: Number(close) }], { onConflict: 'user_id,market,symbol,price_date' }))[0];
     }
 

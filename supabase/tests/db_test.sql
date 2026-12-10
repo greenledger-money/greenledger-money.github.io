@@ -456,6 +456,7 @@ select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
 create temp table t_k (k text);
 grant all on t_k to authenticated;
 insert into t_k select public.e2ee_key()->>'key';
+select t.ok((public.e2ee_key()->>'legacy')::int > 0, '加密：還沒轉換的舊資料數得出來');
 select t.ok(length(decode((select k from t_k), 'base64')) = 32, '加密：拿到 32 bytes 的鑰匙');
 select t.ok((public.e2ee_key()->>'key') = (select k from t_k), '加密：同一個人每次拿到一樣的鑰匙');
 select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted', '加密：拿過鑰匙就是 encrypted');
@@ -469,6 +470,7 @@ insert into public.transactions (type, account_id, category_id, amount, fx_rate,
 select t.ok((select count(*) from public.transactions where enc = 'v1.xxx') = 1, '加密：佔位值＋enc 可以寫入');
 select t.throws($$update public.transactions set note = '偷看' where enc = 'v1.xxx'$$, '要先加密', '加密：改成明文被擋');
 select t.throws($$insert into public.accounts (name, type, currency, enc) values ('玉山', 'bank', 'TWD', 'v1.x')$$, '要先加密', '加密：帳戶名稱明文被擋');
+select t.throws($$insert into public.accounts (name, type, currency, opening_balance, icon, enc) values ('~abcdefghik', 'bank', 'TWD', 0, 'bus', 'v1.x')$$, '要先加密', '加密：圖示明文被擋');
 insert into public.accounts (name, type, currency, opening_balance, enc) values ('~abcdefghij', 'bank', 'TWD', 0, 'v1.x');
 select t.ok(exists (select 1 from public.accounts where name = '~abcdefghij'), '加密：帳戶佔位名稱可以寫入');
 select t.throws($$update public.profiles set settings = '{"theme":"girly"}' where user_id = auth.uid()$$, '要先加密', '加密：明文設定被擋');
@@ -503,6 +505,12 @@ select t.throws($$insert into public.pending_items (user_id, source, recurring_i
 insert into public.pending_items (user_id, source, recurring_id, occurrence_index, due_date, payload, enc)
   select 'bbbbbbbb-0000-0000-0000-000000000002', 'recurring', r.id, 99, '2027-01-01', '{}', 'v1.p' from public.recurring_rules r where r.name = '~recurrin01';
 select t.ok(exists (select 1 from public.pending_items where enc = 'v1.p'), '加密：加密的待確認可以寫入');
+
+-- 放著不處理的待確認：30 天後自動略過、清掉原文
+insert into public.pending_items (user_id, source, due_date, dedupe_key, payload, created_at)
+values ('bbbbbbbb-0000-0000-0000-000000000002', 'card', '2026-01-01', 'card:old-test', '{"amount":5,"merchant":"舊店"}', now() - interval '40 days');
+select t.ok(public.e2ee_purge_pending() >= 1, '加密：清掉 30 天前的待確認');
+select t.ok((select status::text || payload::text from public.pending_items where dedupe_key = 'card:old-test') = 'skipped{}', '加密：過期待確認改成略過、原文清空');
 
 -- 不加密名單：有鑰匙也照樣可以寫明文
 insert into public.e2ee_exempt (user_id) values ('eeeeeeee-0000-0000-0000-000000000005');

@@ -112,7 +112,7 @@ export function createEncryptedBackend(inner, { key, userId, onSymbols }) {
         if (!fieldsOf(table)) continue;
         for (const r of rows ?? []) {
           if (r.enc) continue;
-          if (table === 'pending_items' && r.source !== 'recurring') continue;
+          if (table === 'pending_items' && (r.source !== 'recurring' || r.status !== 'pending')) continue;
           if (table === 'profiles' && (!r.settings || !Object.keys(r.settings).length)) continue;
           jobs.push([table, r]);
         }

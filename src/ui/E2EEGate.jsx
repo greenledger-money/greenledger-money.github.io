@@ -1,9 +1,9 @@
 // 資料加密的關卡：登入後、載入資料前，使用者看不到它。
 //   不加密名單（開發者本人）→ 直接進去
-//   其他人 → 跟伺服器拿自己的鑰匙（這台也記一份，沒網路時用）→ 第一次把舊資料加密 → 進去
+//   其他人 → 跟伺服器拿自己的鑰匙（這台也記一份，沒網路時用）→ 伺服器說還有沒加密的列就先轉換 → 進去
 import { useEffect, useMemo, useState } from 'react';
 import { createEncryptedBackend } from '../data/encrypted.js';
-import { clearDeviceKey, isMigrated, loadDeviceKey, saveDeviceKey, setMigrated } from '../data/deviceKey.js';
+import { clearDeviceKey, loadDeviceKey, saveDeviceKey } from '../data/deviceKey.js';
 import { importDataKey, unb64 } from '../lib/e2ee.js';
 import { friendlyError } from '../data/errors.js';
 
@@ -26,7 +26,7 @@ export function E2EEGate({ backend, user, children }) {
         key = await loadDeviceKey(user.id);   // 沒網路：用這台記住的
       }
       if (!key) { set({ phase: 'ready', key: null }); return; }
-      set(r?.key && !isMigrated(user.id) ? { phase: 'migrate', key, done: 0, total: 0 } : { phase: 'ready', key });
+      set(r?.legacy > 0 ? { phase: 'migrate', key, done: 0, total: r.legacy } : { phase: 'ready', key });
     })();
     return () => { alive = false; };
   }, [backend, user.id]);
@@ -41,7 +41,6 @@ export function E2EEGate({ backend, user, children }) {
       try {
         const raw = await backend.loadAll();
         await wrapped.encryptLegacy(raw, (done, total) => alive && setSt((s) => ({ ...s, done, total })));
-        setMigrated(user.id);
         if (alive) setSt({ phase: 'ready', key: st.key });
       } catch (e) {
         if (alive) setSt((s) => ({ ...s, error: friendlyError(e) }));

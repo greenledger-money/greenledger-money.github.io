@@ -89,7 +89,12 @@ export function createLocalBackend() {
   const e2ee = demoE2ee ? {
     async key() {
       if (!db.e2eeKey) { db.e2eeKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))); save(); }
-      return { exempt: false, key: db.e2eeKey };
+      const T2 = db.tables;
+      const legacy = ['accounts', 'categories', 'transactions', 'templates', 'recurring_rules', 'subscriptions', 'stock_trades', 'dividends', 'manual_prices']
+        .reduce((n, t) => n + (T2[t] ?? []).filter((r) => !r.enc).length, 0)
+        + (T2.pending_items ?? []).filter((r) => !r.enc && r.source === 'recurring' && r.status === 'pending').length
+        + (T2.profiles ?? []).filter((r) => !r.enc && r.settings && Object.keys(r.settings).length).length;
+      return { exempt: false, key: db.e2eeKey, legacy };
     },
     async trackSymbols() {},
   } : undefined;

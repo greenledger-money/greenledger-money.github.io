@@ -51,6 +51,23 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.e2ee_mode(uuid) from public, anon;
 
+-- 還沒加密的列有幾筆（app 打開時看這個決定要不要轉換；還原舊備份後也會被抓到）
+create or replace function public.e2ee_legacy_count(uid uuid) returns int
+language sql stable security definer set search_path = '' as $$
+  select (select count(*) from public.accounts where user_id = uid and enc is null)
+       + (select count(*) from public.categories where user_id = uid and enc is null)
+       + (select count(*) from public.transactions where user_id = uid and enc is null)
+       + (select count(*) from public.templates where user_id = uid and enc is null)
+       + (select count(*) from public.recurring_rules where user_id = uid and enc is null)
+       + (select count(*) from public.subscriptions where user_id = uid and enc is null)
+       + (select count(*) from public.stock_trades where user_id = uid and enc is null)
+       + (select count(*) from public.dividends where user_id = uid and enc is null)
+       + (select count(*) from public.manual_prices where user_id = uid and enc is null)
+       + (select count(*) from public.pending_items where user_id = uid and enc is null and source = 'recurring' and status = 'pending')
+       + (select count(*) from public.profiles where user_id = uid and enc is null and settings <> '{}'::jsonb);
+$$;
+revoke all on function public.e2ee_legacy_count(uuid) from public, anon, authenticated;
+
 -- 登入的人拿自己的鑰匙；第一次拿就算開始加密。不加密名單的人拿不到（回 exempt）
 create or replace function public.e2ee_key() returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -60,7 +77,8 @@ begin
   if exists (select 1 from public.e2ee_exempt e where e.user_id = uid) then return jsonb_build_object('exempt', true); end if;
   select secret into m from private.e2ee_master where id = 1;
   insert into public.e2ee_users (user_id) values (uid) on conflict (user_id) do nothing;
-  return jsonb_build_object('exempt', false, 'key', encode(extensions.hmac(convert_to('mountney-e2ee:' || uid::text, 'UTF8'), m, 'sha256'), 'base64'));
+  return jsonb_build_object('exempt', false, 'key', encode(extensions.hmac(convert_to('mountney-e2ee:' || uid::text, 'UTF8'), m, 'sha256'), 'base64'),
+    'legacy', public.e2ee_legacy_count(uid));
 end $$;
 revoke all on function public.e2ee_key() from public, anon;
 grant execute on function public.e2ee_key() to authenticated;
@@ -86,9 +104,9 @@ begin
   end if;
 
   if tg_table_name = 'accounts' then
-    plain := new.name ~ ph_name and new.opening_balance = 0 and coalesce(cardinality(new.card_keys), 0) = 0;
+    plain := new.name ~ ph_name and new.opening_balance = 0 and coalesce(cardinality(new.card_keys), 0) = 0 and new.icon is null;
   elsif tg_table_name = 'categories' then
-    plain := new.name ~ ph_name;
+    plain := new.name ~ ph_name and new.icon is null;
   elsif tg_table_name = 'transactions' then
     plain := new.amount = 0 and new.fx_rate = 1 and coalesce(new.to_amount, 0) = 0 and coalesce(new.to_fx_rate, 1) = 1
              and coalesce(new.note, '') = '' and new.counterparty is null and new.orig_amount is null;
@@ -226,3 +244,24 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.backup_latest() from public, anon, authenticated;
 grant execute on function public.backup_latest() to service_role;
+
+-- 加密帳號放著不處理的待確認（刷卡推播、捷徑的原文）：30 天後自動略過，原文一起清掉（e2ee_guard 會清）
+create or replace function public.e2ee_purge_pending() returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  update public.pending_items p set status = 'skipped'
+   where p.status = 'pending' and p.source <> 'recurring' and p.created_at < now() - interval '30 days'
+     and public.e2ee_mode(p.user_id) = 'encrypted';
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.e2ee_purge_pending() from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule('e2ee-purge-pending') where exists (select 1 from cron.job where jobname = 'e2ee-purge-pending');
+    perform cron.schedule('e2ee-purge-pending', '20 19 * * *', 'select public.e2ee_purge_pending()');
+  end if;
+end $$;
