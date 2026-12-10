@@ -7,11 +7,13 @@ import { Privacy } from './Settings.jsx';
 
 export function NewPassword({ backend, onDone }) {
   const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   async function save(e) {
     e.preventDefault();
-    if (pw.length < 6) { setMsg('密碼至少要 6 個字元'); return; }
+    if (pw.length < 8) { setMsg('密碼至少要 8 個字元'); return; }
+    if (pw !== pw2) { setMsg('兩次輸入的密碼不一樣'); return; }
     setBusy(true);
     try { await backend.updatePassword(pw); onDone(); } catch (ex) { setMsg(friendlyError(ex)); } finally { setBusy(false); }
   }
@@ -19,7 +21,8 @@ export function NewPassword({ backend, onDone }) {
     <div className="auth">
       <div className="brand"><h1>設定新密碼</h1></div>
       <form className="form" onSubmit={save}>
-        <Field label="新密碼"><input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+        <Field label="新密碼" hint="至少 8 個字元"><input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+        <Field label="再輸入一次"><input className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
         {msg && <div className="error">{msg}</div>}
         <button className="btn primary block" disabled={busy}>儲存新密碼</button>
       </form>
@@ -31,6 +34,7 @@ export default function Auth({ supa, onDemo, hasDemoData }) {
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [privacy, setPrivacy] = useState(false);
@@ -46,6 +50,8 @@ export default function Auth({ supa, onDemo, hasDemoData }) {
       act(async () => { await supa.resetPassword(email); setMsg({ text: '已寄出重設密碼的信，點信裡的連結就能設定新密碼。' }); });
       return;
     }
+    if (mode === 'signup' && pw.length < 8) { setMsg({ err: true, text: '密碼至少要 8 個字元' }); return; }
+    if (mode === 'signup' && pw !== pw2) { setMsg({ err: true, text: '兩次輸入的密碼不一樣' }); return; }
     if (pw.length < 6) { setMsg({ err: true, text: '密碼至少要 6 個字元' }); return; }
     if (mode === 'signup') {
       act(async () => {
@@ -79,8 +85,13 @@ export default function Auth({ supa, onDemo, hasDemoData }) {
           <form className="form" onSubmit={submit}>
             <Field label="Email"><input className="input" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
             {mode !== 'reset' && (
-              <Field label="密碼" hint={mode === 'signup' ? '至少 6 個字元' : ''}>
+              <Field label="密碼" hint={mode === 'signup' ? '至少 8 個字元' : ''}>
                 <input className="input" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} />
+              </Field>
+            )}
+            {mode === 'signup' && (
+              <Field label="再輸入一次密碼">
+                <input className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
               </Field>
             )}
             {msg && <div className={msg.err ? 'error' : 'notice'} role="status">{msg.text}</div>}

@@ -103,6 +103,34 @@ export async function unwrapWithRecovery(wraps, code) {
   return null;
 }
 
+// 登入密碼：PBKDF2 60 萬次 → 32 bytes → 再包一次（跟 PRF、復原碼同一套）
+export const PBKDF2_ITER = 600000;
+async function passwordSecret(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', te.encode(String(password).normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, 256));
+}
+
+export async function wrapWithPassword(raw, password, iter = PBKDF2_ITER) {
+  const salt = randomBytes(16);
+  const secret = await passwordSecret(password, salt, iter);
+  return { kind: 'password', salt: b64(salt), iter, ...(await wrapRaw(raw, secret, salt, 'mountney-password-v1')), at: new Date().toISOString() };
+}
+
+export async function unwrapWithPassword(wraps, password) {
+  for (const w of wraps.filter((x) => x.kind === 'password')) {
+    try {
+      const salt = unb64(w.salt);
+      return await unwrapRaw(w, await passwordSecret(password, salt, w.iter ?? PBKDF2_ITER), salt, 'mountney-password-v1');
+    } catch { /* 下一個 */ }
+  }
+  return null;
+}
+
+/** 換掉密碼那一份（其他解鎖方式保留） */
+export async function replacePasswordWrap(wraps, raw, password, iter) {
+  return [...wraps.filter((w) => w.kind !== 'password'), await wrapWithPassword(raw, password, iter)];
+}
+
 export async function wrapWithPrf(raw, prfOutput, credId, label) {
   const salt = randomBytes(16);
   return { kind: 'prf', cred: credId, salt: b64(salt), ...(await wrapRaw(raw, new Uint8Array(prfOutput), salt, 'mountney-prf-v1')), label, at: new Date().toISOString() };

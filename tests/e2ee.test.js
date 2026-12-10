@@ -45,6 +45,19 @@ describe('復原碼與 Face ID 包鑰匙', () => {
     const wrong = code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A');
     expect(await unwrapWithRecovery([w], wrong)).toBe(null);
   });
+  test('登入密碼：對的解得開、錯的不行、換密碼只換那一份', async () => {
+    const { wrapWithPassword, unwrapWithPassword, replacePasswordWrap } = await import('../src/lib/e2ee.js');
+    const raw = newDataKeyRaw();
+    const code = newRecoveryCode();
+    let wraps = [await wrapWithPassword(raw, 'hunter22pw', 1000), await wrapWithRecovery(raw, code)];
+    expect([...(await unwrapWithPassword(wraps, 'hunter22pw'))]).toEqual([...raw]);
+    expect(await unwrapWithPassword(wraps, 'hunter22PW')).toBe(null);
+    wraps = await replacePasswordWrap(wraps, raw, 'new-pass-99', 1000);
+    expect(wraps.filter((w) => w.kind === 'password').length).toBe(1);
+    expect(await unwrapWithPassword(wraps, 'hunter22pw')).toBe(null);
+    expect([...(await unwrapWithPassword(wraps, 'new-pass-99'))]).toEqual([...raw]);
+    expect([...(await unwrapWithRecovery(wraps, code))]).toEqual([...raw]);
+  });
   test('PRF：同一把 passkey 的輸出解得開，別把的不行', async () => {
     const raw = newDataKeyRaw();
     const prf = crypto.getRandomValues(new Uint8Array(32));

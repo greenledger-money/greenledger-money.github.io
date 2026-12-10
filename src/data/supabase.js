@@ -3,6 +3,7 @@
 // 前端只放 publishable key；所有權限由資料庫的 Row Level Security 保證。
 
 import { TABLES } from './relations.js';
+import { holdPassword } from './pendingPassword.js';
 
 // Passkey 需要 supabase-js 2.105.0 以上
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -55,9 +56,19 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
     async signUp(email, password) {
       return unwrap(await sb.auth.signUp({ email, password, options: { emailRedirectTo: redirect() } }));
     },
-    async signIn(email, password) { return unwrap(await sb.auth.signInWithPassword({ email, password })); },
+    async signIn(email, password) {
+      holdPassword(password);   // 登入事件可能比這裡先回來，所以先放著；失敗就清掉
+      const r = await sb.auth.signInWithPassword({ email, password });
+      if (r.error) holdPassword(null);
+      return unwrap(r);
+    },
+    /** 確認密碼對不對（加密那邊用；同一個帳號重新登入一次） */
+    async checkPassword(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); return !error; },
     async resetPassword(email) { return unwrap(await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect() })); },
-    async updatePassword(password) { return unwrap(await sb.auth.updateUser({ password })); },
+    async updatePassword(password) { holdPassword(password);
+      const r = await sb.auth.updateUser({ password });
+      if (r.error) holdPassword(null);
+      return unwrap(r); },
     async signOut() { await sb.auth.signOut(); },
     /** 自動備份的狀態（上次快照、上次異地備份的時間），只有時間沒有資料內容 */
     async backupStatus() { return unwrap(await sb.rpc('backup_status')); },
