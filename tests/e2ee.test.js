@@ -1,9 +1,6 @@
 // 端對端加密：加解密、包鑰匙、復原碼、加密後端的包裝層。資料都是假的。
 import { describe, expect, test } from 'bun:test';
-import {
-  decryptJSON, encryptJSON, importDataKey, makeKeyCheck, newDataKeyRaw, newRecoveryCode, normalizeRecoveryCode,
-  unwrapWithPrf, unwrapWithRecovery, verifyKeyCheck, wrapWithPrf, wrapWithRecovery,
-} from '../src/lib/e2ee.js';
+import { decryptJSON, encryptJSON, importDataKey, newDataKeyRaw } from '../src/lib/e2ee.js';
 import { createEncryptedBackend } from '../src/data/encrypted.js';
 
 const key = async () => importDataKey(newDataKeyRaw());
@@ -20,51 +17,6 @@ describe('加解密', () => {
   test('別人的鑰匙解不開', async () => {
     const enc = await encryptJSON(await key(), { a: 1 }, 'x');
     await expect(decryptJSON(await key(), enc, 'x')).rejects.toThrow();
-  });
-  test('key_check', async () => {
-    const k = await key();
-    const c = await makeKeyCheck(k, 'u1');
-    expect(await verifyKeyCheck(k, 'u1', c)).toBe(true);
-    expect(await verifyKeyCheck(await key(), 'u1', c)).toBe(false);
-    expect(await verifyKeyCheck(k, 'u2', c)).toBe(false);
-  });
-});
-
-describe('復原碼與 Face ID 包鑰匙', () => {
-  test('復原碼格式', () => {
-    const c = newRecoveryCode();
-    expect(c).toMatch(/^([A-HJ-NP-Z2-9]{4}-){5}[A-HJ-NP-Z2-9]{4}$/);
-    expect(normalizeRecoveryCode(c.toLowerCase().replace(/-/g, ' '))).toBe(c);
-    expect(normalizeRecoveryCode('ABCD')).toBe(null);
-  });
-  test('復原碼解得開、打錯解不開', async () => {
-    const raw = newDataKeyRaw();
-    const code = newRecoveryCode();
-    const w = await wrapWithRecovery(raw, code);
-    expect([...(await unwrapWithRecovery([w], code.toLowerCase()))]).toEqual([...raw]);
-    const wrong = code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A');
-    expect(await unwrapWithRecovery([w], wrong)).toBe(null);
-  });
-  test('登入密碼：對的解得開、錯的不行、換密碼只換那一份', async () => {
-    const { wrapWithPassword, unwrapWithPassword, replacePasswordWrap } = await import('../src/lib/e2ee.js');
-    const raw = newDataKeyRaw();
-    const code = newRecoveryCode();
-    let wraps = [await wrapWithPassword(raw, 'hunter22pw', 1000), await wrapWithRecovery(raw, code)];
-    expect([...(await unwrapWithPassword(wraps, 'hunter22pw'))]).toEqual([...raw]);
-    expect(await unwrapWithPassword(wraps, 'hunter22PW')).toBe(null);
-    wraps = await replacePasswordWrap(wraps, raw, 'new-pass-99', 1000);
-    expect(wraps.filter((w) => w.kind === 'password').length).toBe(1);
-    expect(await unwrapWithPassword(wraps, 'hunter22pw')).toBe(null);
-    expect([...(await unwrapWithPassword(wraps, 'new-pass-99'))]).toEqual([...raw]);
-    expect([...(await unwrapWithRecovery(wraps, code))]).toEqual([...raw]);
-  });
-  test('PRF：同一把 passkey 的輸出解得開，別把的不行', async () => {
-    const raw = newDataKeyRaw();
-    const prf = crypto.getRandomValues(new Uint8Array(32));
-    const w = await wrapWithPrf(raw, prf, 'cred-1', 'iPhone');
-    expect([...(await unwrapWithPrf([w], prf, 'cred-1'))]).toEqual([...raw]);
-    expect(await unwrapWithPrf([w], crypto.getRandomValues(new Uint8Array(32)), 'cred-1')).toBe(null);
-    expect(await unwrapWithPrf([w], prf, 'cred-2')).toBe(null);
   });
 });
 

@@ -1,7 +1,8 @@
--- 端對端加密（每個帳號自己的設定）
---   - 每張使用者資料表加 enc：敏感欄位打包加密後的內容，原欄位放佔位值。
---   - user_keys：包好的資料鑰匙（Face ID / 復原碼各一份），伺服器解不開。有這列＝加密帳號。
---   - e2ee_exempt：不加密的帳號（開發者本人），只能從後台用 SQL 加。
+-- 資料加密（每個帳號自己的設定；目的是「打開資料庫看不到朋友的內容」，不是防駭客等級）
+--   - 每張使用者資料表加 enc：敏感欄位在手機上打包加密，原欄位放佔位值。
+--   - 鑰匙：每個人一把＝HMAC(總鑰匙, user_id)。總鑰匙放在 API 讀不到的 private schema，
+--     登入的人用 e2ee_key() 只拿得到自己那把。開發者要看得自己寫 SQL 拿總鑰匙，打開資料表看不到。
+--   - e2ee_users：已經加密的帳號；e2ee_exempt：不加密的帳號（開發者本人，只能從後台用 SQL 加）。
 --   - 加密帳號寫入明文會被 e2ee_guard 擋下；待確認處理完就清掉原文。
 --   - 股價要抓的代號改由 app 回報到 tracked_symbols（不記是誰）。
 
@@ -17,19 +18,21 @@ alter table public.stock_trades    add column if not exists enc text check (leng
 alter table public.dividends       add column if not exists enc text check (length(enc) <= 20000);
 alter table public.manual_prices   add column if not exists enc text check (length(enc) <= 20000);
 
-create table if not exists public.user_keys (
-  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
-  prf_salt text not null check (length(prf_salt) between 16 and 100),
-  wraps jsonb not null check (jsonb_typeof(wraps) = 'array' and jsonb_array_length(wraps) between 1 and 20 and length(wraps::text) <= 20000),
-  key_check text not null check (length(key_check) <= 500),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+create table if not exists private.e2ee_master (
+  id int primary key check (id = 1),
+  secret bytea not null check (length(secret) = 32)
 );
-alter table public.user_keys enable row level security;
-create policy user_keys_select on public.user_keys for select to authenticated using (user_id = (select auth.uid()));
-create policy user_keys_insert on public.user_keys for insert to authenticated with check (user_id = (select auth.uid()));
-create policy user_keys_update on public.user_keys for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-grant select, insert, update on public.user_keys to authenticated;
+insert into private.e2ee_master (id, secret) values (1, extensions.gen_random_bytes(32)) on conflict (id) do nothing;
+
+create table if not exists public.e2ee_users (
+  user_id uuid primary key references auth.users on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.e2ee_users enable row level security;
+create policy e2ee_users_select on public.e2ee_users for select to authenticated using (user_id = (select auth.uid()));
+grant select on public.e2ee_users to authenticated;
 
 create table if not exists public.e2ee_exempt (
   user_id uuid primary key references auth.users on delete cascade,
@@ -39,14 +42,28 @@ alter table public.e2ee_exempt enable row level security;
 create policy e2ee_exempt_select on public.e2ee_exempt for select to authenticated using (user_id = (select auth.uid()));
 grant select on public.e2ee_exempt to authenticated;
 
--- 'exempt'＝不加密名單；'encrypted'＝已經設定鑰匙；'unset'＝還沒設定（app 會先要求設定）
+-- 'exempt'＝不加密名單；'encrypted'＝已經開始加密；'unset'＝還沒用過新版
 create or replace function public.e2ee_mode(uid uuid) returns text
 language sql stable security definer set search_path = '' as $$
   select case when exists (select 1 from public.e2ee_exempt e where e.user_id = uid) then 'exempt'
-              when exists (select 1 from public.user_keys k where k.user_id = uid) then 'encrypted'
+              when exists (select 1 from public.e2ee_users k where k.user_id = uid) then 'encrypted'
               else 'unset' end;
 $$;
 revoke all on function public.e2ee_mode(uuid) from public, anon;
+
+-- 登入的人拿自己的鑰匙；第一次拿就算開始加密。不加密名單的人拿不到（回 exempt）
+create or replace function public.e2ee_key() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); m bytea;
+begin
+  if uid is null then raise exception '請先登入' using errcode = 'insufficient_privilege'; end if;
+  if exists (select 1 from public.e2ee_exempt e where e.user_id = uid) then return jsonb_build_object('exempt', true); end if;
+  select secret into m from private.e2ee_master where id = 1;
+  insert into public.e2ee_users (user_id) values (uid) on conflict (user_id) do nothing;
+  return jsonb_build_object('exempt', false, 'key', encode(extensions.hmac(convert_to('mountney-e2ee:' || uid::text, 'UTF8'), m, 'sha256'), 'base64'));
+end $$;
+revoke all on function public.e2ee_key() from public, anon;
+grant execute on function public.e2ee_key() to authenticated;
 
 create or replace function public.e2ee_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -195,8 +212,17 @@ begin
   return jsonb_build_object('ok', true, 'status', 'pending');
 end $function$;
 
--- 備份也要帶走包好的鑰匙，不然還原後資料解不開
+-- 備份帶走「誰是加密帳號」；異地備份另外帶總鑰匙（整個專案不見時，還原到新專案要先放回去）
 create or replace function backup.tables() returns text[] language sql immutable as $$
-  select array['user_keys', 'profiles', 'accounts', 'categories', 'recurring_rules', 'pending_items', 'transactions',
+  select array['e2ee_users', 'profiles', 'accounts', 'categories', 'recurring_rules', 'pending_items', 'transactions',
                'stock_trades', 'dividends', 'templates', 'subscriptions', 'manual_prices', 'inbox_tokens'];
 $$;
+
+create or replace function public.backup_latest()
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', s.id, 'taken_at', s.taken_at, 'checksum', s.checksum, 'counts', s.counts,
+    'data', s.data || jsonb_build_object('e2ee_master', (select encode(m.secret, 'base64') from private.e2ee_master m where m.id = 1)))
+  from backup.snapshots s order by s.id desc limit 1;
+$$;
+revoke all on function public.backup_latest() from public, anon, authenticated;
+grant execute on function public.backup_latest() to service_role;

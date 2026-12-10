@@ -451,10 +451,14 @@ select t.ok(backup.user_checksum('cccccccc-0000-0000-0000-000000000003') = (sele
 
 -- ================= 端對端加密 =================
 -- b 設定鑰匙 → 加密帳號；明文寫入會被擋
-select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：還沒設定是 unset');
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：還沒用過新版是 unset');
 select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
-insert into public.user_keys (prf_salt, wraps, key_check) values ('c2FsdHNhbHRzYWx0c2FsdA==', '[{"kind":"recovery","salt":"x","iv":"x","ct":"x"}]', 'v1.check');
-select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted', '加密：設定鑰匙後是 encrypted');
+create temp table t_k (k text);
+grant all on t_k to authenticated;
+insert into t_k select public.e2ee_key()->>'key';
+select t.ok(length(decode((select k from t_k), 'base64')) = 32, '加密：拿到 32 bytes 的鑰匙');
+select t.ok((public.e2ee_key()->>'key') = (select k from t_k), '加密：同一個人每次拿到一樣的鑰匙');
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted', '加密：拿過鑰匙就是 encrypted');
 select t.throws($$insert into public.e2ee_exempt (user_id) values ('bbbbbbbb-0000-0000-0000-000000000002')$$, 'permission|policy|denied', '加密：使用者不能把自己加進不加密名單');
 select t.throws($$insert into public.transactions (type, account_id, category_id, amount, fx_rate, note)
   select 'expense', a.id, c.id, 120, 1, '午餐' from public.accounts a, public.categories c
@@ -474,7 +478,8 @@ select set_config('role', 'postgres', false);
 -- a 看不到 b 的鑰匙
 insert into auth.users values ('eeeeeeee-0000-0000-0000-000000000005', 'e@test');
 select t.as_user('eeeeeeee-0000-0000-0000-000000000005');
-select t.ok((select count(*) from public.user_keys) = 0, '加密：看不到別人的鑰匙');
+select t.ok((public.e2ee_key()->>'key') <> (select k from t_k), '加密：每個人的鑰匙不一樣');
+select t.ok((select count(*) from public.e2ee_users) = 1, '加密：只看得到自己是不是加密帳號');
 select t.ok(public.track_symbols('[{"market":"TW","symbol":"0050"},{"market":"XX","symbol":"A"}]') = 1, '加密：回報要抓股價的代號（不合法的略過）');
 select set_config('role', 'postgres', false);
 select t.ok(exists (select 1 from public.tracked_symbols where market = 'TW' and symbol = '0050'), '加密：tracked_symbols 有寫進去');
@@ -501,21 +506,22 @@ select t.ok(exists (select 1 from public.pending_items where enc = 'v1.p'), '加
 
 -- 不加密名單：有鑰匙也照樣可以寫明文
 insert into public.e2ee_exempt (user_id) values ('eeeeeeee-0000-0000-0000-000000000005');
-insert into public.user_keys (user_id, prf_salt, wraps, key_check) values ('eeeeeeee-0000-0000-0000-000000000005', 'c2FsdHNhbHRzYWx0c2FsdA==', '[{"kind":"recovery"}]', 'v1.c');
 select t.ok(public.e2ee_mode('eeeeeeee-0000-0000-0000-000000000005') = 'exempt', '加密：不加密名單優先');
 select t.as_user('eeeeeeee-0000-0000-0000-000000000005');
+select t.ok((public.e2ee_key()->>'exempt')::boolean and public.e2ee_key()->>'key' is null, '加密：不加密的帳號拿不到鑰匙');
 insert into public.accounts (name, type, currency) values ('現金', 'cash', 'TWD');
 select t.ok(exists (select 1 from public.accounts where name = '現金' and user_id = auth.uid()), '加密：不加密的帳號照常寫明文');
 select set_config('role', 'postgres', false);
 
 -- 備份帶走鑰匙
 select backup.take_snapshot('manual');
-select t.ok((select jsonb_array_length(data->'tables'->'user_keys') from backup.snapshots order by id desc limit 1) >= 1, '加密：快照裡有 user_keys');
-delete from public.user_keys where user_id = 'bbbbbbbb-0000-0000-0000-000000000002';
-select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：鑰匙被刪掉');
+select t.ok((select jsonb_array_length(data->'tables'->'e2ee_users') from backup.snapshots order by id desc limit 1) >= 1, '加密：快照裡有 e2ee_users');
+select t.ok(length(decode(public.backup_latest()->'data'->>'e2ee_master', 'base64')) = 32, '加密：異地備份帶著總鑰匙');
+delete from public.e2ee_users where user_id = 'bbbbbbbb-0000-0000-0000-000000000002';
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：標記被刪掉');
 select backup.restore((select data from backup.snapshots where reason = 'manual' order by id desc limit 1), 'bbbbbbbb-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', true);
 select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted'
-        and (select count(*) from public.transactions where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and enc = 'v1.xxx') = 1, '加密：從快照還原後鑰匙和加密資料都在');
+        and (select count(*) from public.transactions where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and enc = 'v1.xxx') = 1, '加密：從快照還原後加密標記和資料都在');
 
 do $$ begin
   if coalesce(current_setting('t.fail', true), '') <> '' then

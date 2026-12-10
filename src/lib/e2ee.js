@@ -1,14 +1,12 @@
-// 端對端加密：資料鑰匙、加解密、包鑰匙、復原碼。只用 WebCrypto，瀏覽器和 Bun 都能跑。
+// 資料加密：加解密、哪些欄位加密。只用 WebCrypto，瀏覽器和 Bun 都能跑。
 //
 // 做法：
-//   - 每個人一把隨機的資料鑰匙（AES-256-GCM），敏感欄位打包成 JSON 加密，存在每列的 enc 欄位。
+//   - 每個人一把鑰匙（AES-256-GCM，登入後跟伺服器的 e2ee_key() 拿），敏感欄位打包成 JSON 加密，存在每列的 enc 欄位。
 //   - 加密時把「表名:id」當附加資料（AAD），伺服器把 A 列的 enc 搬到 B 列會解不開。
-//   - 資料鑰匙本身用「Face ID（passkey PRF）」或「復原碼」各包一份，存在 user_keys。
 
 const te = new TextEncoder();
 const td = new TextDecoder();
 export const ENC_PREFIX = 'v1.';
-const CHECK_TEXT = 'mountney-key-check';
 
 export const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 
@@ -42,105 +40,6 @@ export async function decryptJSON(key, enc, aad) {
   const buf = unb64(enc.slice(ENC_PREFIX.length));
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12), additionalData: te.encode(aad) }, key, buf.subarray(12));
   return JSON.parse(td.decode(pt));
-}
-
-/** 用來確認鑰匙對不對：加密一段固定文字存在 user_keys.key_check */
-export const makeKeyCheck = (key, userId) => encryptJSON(key, { t: CHECK_TEXT }, `check:${userId}`);
-export async function verifyKeyCheck(key, userId, check) {
-  try { return (await decryptJSON(key, check, `check:${userId}`))?.t === CHECK_TEXT; } catch { return false; }
-}
-
-// ---------------------------------------------------------------------
-// 包鑰匙：秘密（PRF 輸出或復原碼）→ HKDF → AES-GCM 加密資料鑰匙原始值
-
-async function wrappingKey(secret, salt, info) {
-  const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode(info) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-}
-
-export async function wrapRaw(raw, secret, salt, info) {
-  const k = await wrappingKey(secret, salt, info);
-  const iv = randomBytes(12);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, raw));
-  return { iv: b64(iv), ct: b64(ct) };
-}
-
-export async function unwrapRaw({ iv, ct }, secret, salt, info) {
-  const k = await wrappingKey(secret, salt, info);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, k, unb64(ct)));
-}
-
-// ---------------------------------------------------------------------
-// 復原碼：24 個字（6 組 4 碼），32 個不容易看錯的字元，120 位元
-
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export function newRecoveryCode() {
-  const r = randomBytes(24);
-  const chars = Array.from(r, (b) => ALPHABET[b & 31]);
-  return chars.join('').match(/.{4}/g).join('-');
-}
-
-/** 使用者輸入的復原碼 → 標準格式；不合法回傳 null */
-export function normalizeRecoveryCode(input) {
-  const s = String(input ?? '').toUpperCase().replace(/O/g, '0').replace(/I/g, '1').replace(/[^A-Z0-9]/g, '');
-  if (s.length !== 24 || [...s].some((c) => !ALPHABET.includes(c))) return null;
-  return s.match(/.{4}/g).join('-');
-}
-
-export const recoverySecret = (code) => te.encode(normalizeRecoveryCode(code) ?? '');
-
-export async function wrapWithRecovery(raw, code) {
-  const salt = randomBytes(16);
-  return { kind: 'recovery', salt: b64(salt), ...(await wrapRaw(raw, recoverySecret(code), salt, 'mountney-recovery-v1')), at: new Date().toISOString() };
-}
-
-export async function unwrapWithRecovery(wraps, code) {
-  if (!normalizeRecoveryCode(code)) return null;
-  for (const w of wraps.filter((x) => x.kind === 'recovery')) {
-    try { return await unwrapRaw(w, recoverySecret(code), unb64(w.salt), 'mountney-recovery-v1'); } catch { /* 下一個 */ }
-  }
-  return null;
-}
-
-// 登入密碼：PBKDF2 60 萬次 → 32 bytes → 再包一次（跟 PRF、復原碼同一套）
-export const PBKDF2_ITER = 600000;
-async function passwordSecret(password, salt, iter) {
-  const base = await crypto.subtle.importKey('raw', te.encode(String(password).normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
-  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, 256));
-}
-
-export async function wrapWithPassword(raw, password, iter = PBKDF2_ITER) {
-  const salt = randomBytes(16);
-  const secret = await passwordSecret(password, salt, iter);
-  return { kind: 'password', salt: b64(salt), iter, ...(await wrapRaw(raw, secret, salt, 'mountney-password-v1')), at: new Date().toISOString() };
-}
-
-export async function unwrapWithPassword(wraps, password) {
-  for (const w of wraps.filter((x) => x.kind === 'password')) {
-    try {
-      const salt = unb64(w.salt);
-      return await unwrapRaw(w, await passwordSecret(password, salt, w.iter ?? PBKDF2_ITER), salt, 'mountney-password-v1');
-    } catch { /* 下一個 */ }
-  }
-  return null;
-}
-
-/** 換掉密碼那一份（其他解鎖方式保留） */
-export async function replacePasswordWrap(wraps, raw, password, iter) {
-  return [...wraps.filter((w) => w.kind !== 'password'), await wrapWithPassword(raw, password, iter)];
-}
-
-export async function wrapWithPrf(raw, prfOutput, credId, label) {
-  const salt = randomBytes(16);
-  return { kind: 'prf', cred: credId, salt: b64(salt), ...(await wrapRaw(raw, new Uint8Array(prfOutput), salt, 'mountney-prf-v1')), label, at: new Date().toISOString() };
-}
-
-export async function unwrapWithPrf(wraps, prfOutput, credId) {
-  for (const w of wraps.filter((x) => x.kind === 'prf' && (!credId || x.cred === credId))) {
-    try { return await unwrapRaw(w, new Uint8Array(prfOutput), unb64(w.salt), 'mountney-prf-v1'); } catch { /* 下一個 */ }
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------

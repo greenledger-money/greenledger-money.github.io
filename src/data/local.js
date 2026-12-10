@@ -87,8 +87,10 @@ export function createLocalBackend() {
   let demoE2ee = false;
   try { demoE2ee = /[?&]e2ee=1/.test(location.search) || localStorage.getItem('ledger.demo.e2ee') === '1'; } catch { /* ignore */ }
   const e2ee = demoE2ee ? {
-    async status() { return { exempt: false, keys: db?.e2eeKeys ?? null }; },
-    async saveKeys(row) { db.e2eeKeys = { ...row }; save(); return db.e2eeKeys; },
+    async key() {
+      if (!db.e2eeKey) { db.e2eeKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))); save(); }
+      return { exempt: false, key: db.e2eeKey };
+    },
     async trackSymbols() {},
   } : undefined;
 

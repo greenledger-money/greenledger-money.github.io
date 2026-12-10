@@ -3,7 +3,6 @@
 // 前端只放 publishable key；所有權限由資料庫的 Row Level Security 保證。
 
 import { TABLES } from './relations.js';
-import { holdPassword } from './pendingPassword.js';
 
 // Passkey 需要 supabase-js 2.105.0 以上
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -56,19 +55,9 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
     async signUp(email, password) {
       return unwrap(await sb.auth.signUp({ email, password, options: { emailRedirectTo: redirect() } }));
     },
-    async signIn(email, password) {
-      holdPassword(password);   // 登入事件可能比這裡先回來，所以先放著；失敗就清掉
-      const r = await sb.auth.signInWithPassword({ email, password });
-      if (r.error) holdPassword(null);
-      return unwrap(r);
-    },
-    /** 確認密碼對不對（加密那邊用；同一個帳號重新登入一次） */
-    async checkPassword(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); return !error; },
+    async signIn(email, password) { return unwrap(await sb.auth.signInWithPassword({ email, password })); },
     async resetPassword(email) { return unwrap(await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect() })); },
-    async updatePassword(password) { holdPassword(password);
-      const r = await sb.auth.updateUser({ password });
-      if (r.error) holdPassword(null);
-      return unwrap(r); },
+    async updatePassword(password) { return unwrap(await sb.auth.updateUser({ password })); },
     async signOut() { await sb.auth.signOut(); },
     /** 自動備份的狀態（上次快照、上次異地備份的時間），只有時間沒有資料內容 */
     async backupStatus() { return unwrap(await sb.rpc('backup_status')); },
@@ -124,22 +113,9 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
       return unwrap(await sb.from(table).select('*').eq(keyCol, id).maybeSingle());
     },
 
-    /** 端對端加密：不加密名單、包好的鑰匙、要抓股價的代號 */
+    /** 資料加密：拿自己的鑰匙（不加密名單回 exempt）、回報要抓股價的代號 */
     e2ee: {
-      async status() {
-        const [ex, keys] = await Promise.all([
-          sb.from('e2ee_exempt').select('user_id').maybeSingle(),
-          sb.from('user_keys').select('*').maybeSingle(),
-        ]);
-        if (ex.error) throw ex.error;
-        if (keys.error) throw keys.error;
-        return { exempt: !!ex.data, keys: keys.data ?? null };
-      },
-      async saveKeys(row, isNew) {
-        return isNew
-          ? unwrap(await sb.from('user_keys').insert([row]).select().single())
-          : unwrap(await sb.from('user_keys').update({ ...row, updated_at: new Date().toISOString() }).eq('user_id', row.user_id).select().single());
-      },
+      async key() { return unwrap(await sb.rpc('e2ee_key')); },
       async trackSymbols(items) { if (items.length) unwrap(await sb.rpc('track_symbols', { items })); },
     },
 

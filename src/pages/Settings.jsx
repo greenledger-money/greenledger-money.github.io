@@ -11,7 +11,6 @@ import { APP } from '../config.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { openBackupFile } from '../lib/backupFile.js';
 import { updatedLabel } from '../lib/dates.js';
-import { EncryptionSettings } from '../ui/E2EEGate.jsx';
 
 // ---------------------------------------------------------------------
 /** 自動備份：每天在資料庫存快照，再加密存一份到私人 GitHub repo */
@@ -208,7 +207,6 @@ export function Settings() {
           <Item left={<Tile name="user" />} title={user.demo ? '試用模式' : user.email} sub={user.demo ? '資料只存在這台裝置的瀏覽器' : 'Email 登入'} />
         </div>
       </Section>
-      {backend.encrypted && <Section title="加密"><EncryptionSettings backend={backend} user={user} /></Section>}
       {!user.demo && <BackupSection />}
       {!user.demo && (
         <Section title="Passkey（Face ID 登入）">
@@ -329,7 +327,7 @@ export function Privacy({ standalone, onClose }) {
       <h3>怎麼保存</h3>
       <ul>
         <li>資料存在 Supabase（Postgres）資料庫。每個人只讀寫得到自己的資料，這由資料庫的 Row Level Security 保證，不靠前端程式。</li>
-        <li>端對端加密：金額、備註、交易對象、帳戶和分類名稱、股票、設定在你的手機上加密後才上傳，鑰匙只在你的裝置（Face ID 或復原碼解開），開發者看不到內容。伺服器看得到的只有日期、收入／支出／轉帳類型、筆數。</li>
+        <li>資料加密：金額、備註、交易對象、帳戶和分類名稱、股票、設定在你的手機上加密後才上傳，資料庫和備份裡存的是密文。伺服器看得到的只有日期、收入／支出／轉帳類型、筆數。</li>
         <li>刷卡推播、捷徑送進來的待確認項目，在你按確認或略過之前是原文，處理完就刪掉原文。</li>
         <li>網頁只放公開的 publishable key；能略過權限的 secret key 只放在後端（GitHub Actions Secrets）。</li>
         <li>試用模式的資料只存在你這台裝置的瀏覽器，不會上傳。</li>
