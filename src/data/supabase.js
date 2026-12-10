@@ -107,6 +107,31 @@ export async function createSupabaseBackend({ url, key, createClient: injected }
       return unwrap(await sb.from(table).update(patch).eq(keyCol, id).select().single());
     },
 
+    /** 單列（加密帳號部分更新時，快取裡找不到完整內容才用） */
+    async getRow(table, id) {
+      const keyCol = table === 'profiles' ? 'user_id' : 'id';
+      return unwrap(await sb.from(table).select('*').eq(keyCol, id).maybeSingle());
+    },
+
+    /** 端對端加密：不加密名單、包好的鑰匙、要抓股價的代號 */
+    e2ee: {
+      async status() {
+        const [ex, keys] = await Promise.all([
+          sb.from('e2ee_exempt').select('user_id').maybeSingle(),
+          sb.from('user_keys').select('*').maybeSingle(),
+        ]);
+        if (ex.error) throw ex.error;
+        if (keys.error) throw keys.error;
+        return { exempt: !!ex.data, keys: keys.data ?? null };
+      },
+      async saveKeys(row, isNew) {
+        return isNew
+          ? unwrap(await sb.from('user_keys').insert([row]).select().single())
+          : unwrap(await sb.from('user_keys').update({ ...row, updated_at: new Date().toISOString() }).eq('user_id', row.user_id).select().single());
+      },
+      async trackSymbols(items) { if (items.length) unwrap(await sb.rpc('track_symbols', { items })); },
+    },
+
     /** 捷徑／信箱用的記帳碼（只存雜湊，原本的碼只在產生時顯示一次） */
     inboxTokens: {
       list: async () => unwrap(await sb.from('inbox_tokens').select('id,label,created_at,last_used_at').order('created_at')) ?? [],

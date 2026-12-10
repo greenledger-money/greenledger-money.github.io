@@ -83,8 +83,18 @@ export function createLocalBackend() {
     }
   }
 
+  // 試用模式模擬端對端加密（開發測試用）：網址加 ?e2ee=1 或 localStorage ledger.demo.e2ee=1
+  let demoE2ee = false;
+  try { demoE2ee = /[?&]e2ee=1/.test(location.search) || localStorage.getItem('ledger.demo.e2ee') === '1'; } catch { /* ignore */ }
+  const e2ee = demoE2ee ? {
+    async status() { return { exempt: false, keys: db?.e2eeKeys ?? null }; },
+    async saveKeys(row) { db.e2eeKeys = { ...row }; save(); return db.e2eeKeys; },
+    async trackSymbols() {},
+  } : undefined;
+
   return {
     kind: 'local',
+    e2ee,
     hasData: () => !!db?.tables,
     async getUser() { return db?.signedIn ? db.user : null; },
     onAuth(cb) { listeners.add(cb); return () => listeners.delete(cb); },
@@ -110,10 +120,15 @@ export function createLocalBackend() {
     },
     async loadShared() { return clone(db?.shared ?? { fx_rates: [], stock_prices: [] }); },
 
-    async insert(table, rows, { ignoreDuplicates = false } = {}) {
+    async insert(table, rows, { ignoreDuplicates = false, onConflict } = {}) {
       const now = new Date().toISOString();
       const out = [];
       for (const r of rows) {
+        // upsert：同一個 id（profiles 是 user_id）已經有就整列換掉（加密舊資料時用）
+        if (!ignoreDuplicates && (onConflict === 'id' || onConflict === 'user_id')) {
+          const i = T(table).findIndex((x) => (onConflict === 'id' ? x.id === r.id : true));
+          if (i >= 0) { T(table)[i] = { ...T(table)[i], ...clone(r) }; out.push(clone(T(table)[i])); continue; }
+        }
         const row = { ...DEFAULTS[table], id: uid(), user_id: db.user.id, created_at: now, ...clone(r) };
         if (table === 'transactions') row.updated_at = now;
         if (table === 'pending_items') {

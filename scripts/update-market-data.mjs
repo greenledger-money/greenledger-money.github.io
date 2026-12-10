@@ -20,6 +20,17 @@ const YAHOO_URL = (sym) => `https://query1.finance.yahoo.com/v8/finance/chart/${
 const CURRENCIES = ['USD', 'JPY', 'EUR', 'CNY', 'HKD', 'GBP', 'AUD', 'CAD', 'SGD', 'KRW', 'CHF', 'NZD', 'THB'];
 
 /** 台北時間的今天 'YYYY-MM-DD' */
+
+// 加密帳號的 stock_trades 代號是佔位值（Z＋10 碼），真正的代號由 app 回報到 tracked_symbols
+export const isPlaceholder = (sym) => /^Z[0-9A-Z]{10}$/.test(sym ?? '');
+export async function heldSymbols(rest, market) {
+  const [held, tracked] = await Promise.all([
+    rest(`stock_trades?select=symbol&market=eq.${market}`),
+    rest(`tracked_symbols?select=symbol&market=eq.${market}`).catch(() => []),
+  ]);
+  return [...new Set([...(held ?? []), ...(tracked ?? [])].map((r) => r.symbol.toUpperCase()).filter((x) => !isPlaceholder(x)))];
+}
+
 export const taipeiToday = (now = new Date()) => new Date(now.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
 
 /** '1151124'（民國）或 '20261124' 或 '2026-11-24' → '2026-11-24' */
@@ -186,8 +197,7 @@ export async function runUpdate({ base: rawBase, key, intraday = false, fxFrom =
     const markets = openMarkets();
     if (!markets.length) { console.log('現在沒有市場開盤，略過'); return { failures: 0 }; }
     for (const market of markets) {
-      const held = await rest(`stock_trades?select=symbol&market=eq.${market}`);
-      const wanted = [...new Set((held ?? []).map((r) => r.symbol.toUpperCase()))];
+      const wanted = await heldSymbols(rest, market);
       const rows = [];
       for (const sym of wanted) {
         // 台股要加 .TW（上市）或 .TWO（上櫃），不知道是哪個就兩個都試
@@ -211,8 +221,7 @@ export async function runUpdate({ base: rawBase, key, intraday = false, fxFrom =
 
   // 1. 台股收盤價（只抓有人持有的代號）
   try {
-    const held = await rest('stock_trades?select=symbol&market=eq.TW');
-    const wanted = new Set((held ?? []).map((r) => r.symbol));
+    const wanted = new Set(await heldSymbols(rest, 'TW'));
     if (wanted.size) {
       const [twse, tpex] = await Promise.all([
         get(TWSE_URL).then((r) => r.json()).catch((e) => { console.warn('TWSE 失敗', e.message); return []; }),
@@ -226,8 +235,7 @@ export async function runUpdate({ base: rawBase, key, intraday = false, fxFrom =
 
   // 1b. 美股收盤價（只抓有人持有的代號）
   try {
-    const held = await rest('stock_trades?select=symbol&market=eq.US');
-    const wanted = [...new Set((held ?? []).map((r) => r.symbol.toUpperCase()))];
+    const wanted = await heldSymbols(rest, 'US');
     if (wanted.length) {
       const rows = [];
       const missing = [];
@@ -308,7 +316,10 @@ export async function runHistory({ base: rawBase, key, log = console }) {
     if (!res.ok) throw new Error(`${new URL(url).host} → ${res.status}`);
     return res.json();
   };
-  const trades = (await rest('stock_trades?select=market,symbol,trade_date&order=trade_date')) ?? [];
+  const trades = [
+    ...((await rest('stock_trades?select=market,symbol,trade_date&order=trade_date')) ?? []).filter((t) => !isPlaceholder(t.symbol)),
+    ...((await rest('tracked_symbols?select=market,symbol,since')) ?? []).map((t) => ({ market: t.market, symbol: t.symbol, trade_date: t.since ?? '2025-01-01' })),
+  ].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
   if (!trades.length) { console.log('沒有股票紀錄，略過'); return { failures: 0 }; }
   const from = Math.floor(Date.parse(`${trades[0].trade_date}T00:00:00Z`) / 1000) - 14 * 86400;
   const to = Math.floor(Date.now() / 1000);

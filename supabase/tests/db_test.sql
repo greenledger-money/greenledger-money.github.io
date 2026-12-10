@@ -449,6 +449,74 @@ select backup.restore((select data from backup.snapshots where reason = 'manual'
   'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003');
 select t.ok(backup.user_checksum('cccccccc-0000-0000-0000-000000000003') = (select sum_a from t_backup), '還原到新帳號：每張表的筆數和內容都跟原本一樣');
 
+-- ================= 端對端加密 =================
+-- b 設定鑰匙 → 加密帳號；明文寫入會被擋
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：還沒設定是 unset');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+insert into public.user_keys (prf_salt, wraps, key_check) values ('c2FsdHNhbHRzYWx0c2FsdA==', '[{"kind":"recovery","salt":"x","iv":"x","ct":"x"}]', 'v1.check');
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted', '加密：設定鑰匙後是 encrypted');
+select t.throws($$insert into public.e2ee_exempt (user_id) values ('bbbbbbbb-0000-0000-0000-000000000002')$$, 'permission|policy|denied', '加密：使用者不能把自己加進不加密名單');
+select t.throws($$insert into public.transactions (type, account_id, category_id, amount, fx_rate, note)
+  select 'expense', a.id, c.id, 120, 1, '午餐' from public.accounts a, public.categories c
+   where a.user_id = auth.uid() and a.type = 'cash' and c.user_id = auth.uid() and c.kind = 'expense' limit 1$$, '要先加密', '加密：明文交易被擋');
+insert into public.transactions (type, account_id, category_id, amount, fx_rate, note, enc)
+  select 'expense', a.id, c.id, 0, 1, '', 'v1.xxx' from public.accounts a, public.categories c
+   where a.user_id = auth.uid() and a.type = 'cash' and c.user_id = auth.uid() and c.kind = 'expense' limit 1;
+select t.ok((select count(*) from public.transactions where enc = 'v1.xxx') = 1, '加密：佔位值＋enc 可以寫入');
+select t.throws($$update public.transactions set note = '偷看' where enc = 'v1.xxx'$$, '要先加密', '加密：改成明文被擋');
+select t.throws($$insert into public.accounts (name, type, currency, enc) values ('玉山', 'bank', 'TWD', 'v1.x')$$, '要先加密', '加密：帳戶名稱明文被擋');
+insert into public.accounts (name, type, currency, opening_balance, enc) values ('~abcdefghij', 'bank', 'TWD', 0, 'v1.x');
+select t.ok(exists (select 1 from public.accounts where name = '~abcdefghij'), '加密：帳戶佔位名稱可以寫入');
+select t.throws($$update public.profiles set settings = '{"theme":"girly"}' where user_id = auth.uid()$$, '要先加密', '加密：明文設定被擋');
+update public.profiles set settings = '{}', enc = 'v1.s' where user_id = auth.uid();
+select t.ok((select enc from public.profiles where user_id = auth.uid()) = 'v1.s', '加密：設定加密後可以寫入');
+select set_config('role', 'postgres', false);
+-- a 看不到 b 的鑰匙
+insert into auth.users values ('eeeeeeee-0000-0000-0000-000000000005', 'e@test');
+select t.as_user('eeeeeeee-0000-0000-0000-000000000005');
+select t.ok((select count(*) from public.user_keys) = 0, '加密：看不到別人的鑰匙');
+select t.ok(public.track_symbols('[{"market":"TW","symbol":"0050"},{"market":"XX","symbol":"A"}]') = 1, '加密：回報要抓股價的代號（不合法的略過）');
+select set_config('role', 'postgres', false);
+select t.ok(exists (select 1 from public.tracked_symbols where market = 'TW' and symbol = '0050'), '加密：tracked_symbols 有寫進去');
+
+-- 捷徑記帳和刷卡推播：加密帳號一律進待確認，處理完原文清掉
+insert into public.inbox_tokens (user_id, token_hash, label) values ('bbbbbbbb-0000-0000-0000-000000000002', encode(extensions.digest('e2ee-token-0123456789-0123456789-xx', 'sha256'), 'hex'), 't');
+select set_config('role', 'anon', false);
+select t.ok((public.inbox_add('e2ee-token-0123456789-0123456789-xx', '{"amount":"88","category":"飲食","note":"便當"}'))->>'status' = 'pending', '加密：捷徑記帳進待確認，不直接寫交易');
+select set_config('role', 'postgres', false);
+select t.ok(not exists (select 1 from public.transactions where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and note = '便當'), '加密：伺服器沒有寫明文交易');
+select t.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+update public.pending_items set status = 'skipped' where source = 'shortcut' and payload->>'note' = '便當';
+select set_config('role', 'postgres', false);
+select t.ok((select payload from public.pending_items where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and source = 'shortcut' order by created_at desc limit 1) = '{}'::jsonb, '加密：待確認處理完原文清掉');
+insert into public.recurring_rules (user_id, name, type, account_id, category_id, amount, note, interval_unit, start_date, enc)
+  select 'bbbbbbbb-0000-0000-0000-000000000002', '~recurrin01', 'expense', a.id, c.id, 0, '', 'month', '2026-01-01', 'v1.r'
+    from public.accounts a, public.categories c
+   where a.user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and a.type = 'cash' and c.user_id = a.user_id and c.kind = 'expense' limit 1;
+select t.throws($$insert into public.pending_items (user_id, source, recurring_id, occurrence_index, due_date, payload)
+  select 'bbbbbbbb-0000-0000-0000-000000000002', 'recurring', r.id, 99, '2027-01-01', '{"amount":1}' from public.recurring_rules r where r.name = '~recurrin01'$$, '要先加密', '加密：app 產生的待確認要加密');
+insert into public.pending_items (user_id, source, recurring_id, occurrence_index, due_date, payload, enc)
+  select 'bbbbbbbb-0000-0000-0000-000000000002', 'recurring', r.id, 99, '2027-01-01', '{}', 'v1.p' from public.recurring_rules r where r.name = '~recurrin01';
+select t.ok(exists (select 1 from public.pending_items where enc = 'v1.p'), '加密：加密的待確認可以寫入');
+
+-- 不加密名單：有鑰匙也照樣可以寫明文
+insert into public.e2ee_exempt (user_id) values ('eeeeeeee-0000-0000-0000-000000000005');
+insert into public.user_keys (user_id, prf_salt, wraps, key_check) values ('eeeeeeee-0000-0000-0000-000000000005', 'c2FsdHNhbHRzYWx0c2FsdA==', '[{"kind":"recovery"}]', 'v1.c');
+select t.ok(public.e2ee_mode('eeeeeeee-0000-0000-0000-000000000005') = 'exempt', '加密：不加密名單優先');
+select t.as_user('eeeeeeee-0000-0000-0000-000000000005');
+insert into public.accounts (name, type, currency) values ('現金', 'cash', 'TWD');
+select t.ok(exists (select 1 from public.accounts where name = '現金' and user_id = auth.uid()), '加密：不加密的帳號照常寫明文');
+select set_config('role', 'postgres', false);
+
+-- 備份帶走鑰匙
+select backup.take_snapshot('manual');
+select t.ok((select jsonb_array_length(data->'tables'->'user_keys') from backup.snapshots order by id desc limit 1) >= 1, '加密：快照裡有 user_keys');
+delete from public.user_keys where user_id = 'bbbbbbbb-0000-0000-0000-000000000002';
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'unset', '加密：鑰匙被刪掉');
+select backup.restore((select data from backup.snapshots where reason = 'manual' order by id desc limit 1), 'bbbbbbbb-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', true);
+select t.ok(public.e2ee_mode('bbbbbbbb-0000-0000-0000-000000000002') = 'encrypted'
+        and (select count(*) from public.transactions where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' and enc = 'v1.xxx') = 1, '加密：從快照還原後鑰匙和加密資料都在');
+
 do $$ begin
   if coalesce(current_setting('t.fail', true), '') <> '' then
     raise exception '失敗的測試：%', current_setting('t.fail');

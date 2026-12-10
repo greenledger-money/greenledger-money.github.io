@@ -23,6 +23,7 @@ import Goals from './pages/Goals.jsx';
 import Year from './pages/Year.jsx';
 import { Export, Privacy, Settings } from './pages/Settings.jsx';
 import { createLocalBackend } from './data/local.js';
+import { E2EEGate } from './ui/E2EEGate.jsx';
 import { createSupabaseBackend } from './data/supabase.js';
 import { seedDemo } from './data/sample.js';
 import { hasSupabase, SUPABASE } from './config.js';
@@ -276,5 +277,5 @@ export default function App() {
       }} />
     );
   }
-  return <SignedIn backend={state.backend} user={state.user} />;
+  return <E2EEGate backend={state.backend} user={state.user}>{(b) => <SignedIn backend={b} user={state.user} />}</E2EEGate>;
 }

@@ -11,6 +11,7 @@ import { addDays, dayLabel, localDate, monthRange, parseYmd, todayStr } from '..
 import { describe, splitMine } from '../lib/recurring.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { expiringSoon } from '../lib/subscriptions.js';
+import { guessInbox } from '../lib/inboxGuess.js';
 
 const VIA = { notify: '推播', applepay: 'Apple Pay', sms: '簡訊', email: 'Email', shortcut: '捷徑' };
 const cardVia = (x) => (x?.vias ?? []).map((v) => VIA[v] ?? v).join('＋') || '刷卡';
@@ -21,6 +22,7 @@ export function PendingList() {
   const { openEntry, openTrade, confirm, toast } = useUI();
   const [run, busy] = useAction();
   const [divSheet, setDivSheet] = useState(null);   // 機器人送來的股息：打開股利表單確認
+  const pend = useMemo(() => data.pending.map((p) => guessInbox(p, data)), [data]);
   if (!data.pending.length) return null;
   const today = todayStr();
 
@@ -84,9 +86,9 @@ export function PendingList() {
   }
 
   return (
-    <Section title={`待確認（${data.pending.length}）`}>
+    <Section title={`待確認（${pend.length}）`}>
       <div className="list">
-        {data.pending.map((p) => {
+        {pend.map((p) => {
           const rule = data.recurring_rules.find((r) => r.id === p.recurring_id);
           const acc = data.accById.get(rule?.account_id ?? p.payload?.brokerage_account_id);
           const card = p.source === 'card';
@@ -98,10 +100,10 @@ export function PendingList() {
             ? `${p.payload?.side === 'sell' ? '賣出' : '買進'} ${p.payload?.symbol ?? ''} ${p.payload?.name ?? ''}`
             : p.source === 'shortcut' ? (p.payload?.note || p.payload?.category || '捷徑記的一筆')
               : rule?.name ?? '固定收支';
-          const sub = card ? `${cardVia(p.payload)} · ${timeOf(p.payload?.at)} · ${cardAcc?.name ?? (p.payload?.last4 ? `末四碼 ${p.payload.last4}` : p.payload?.card || '帳戶未知')}`
+          const sub = card ? `${cardVia(p.payload)} · ${timeOf(p.payload?.at)} · ${cardAcc?.name ?? (p.payload?.last4 ? `末四碼 ${p.payload.last4}` : p.payload?.card || '帳戶未知')}${p.payload?.maybe_dup ? ' · 可能已經記過' : ''}`
             : p.source === 'broker' && p.payload?.kind === 'dividend' ? `實拿 ${p.payload.net} ${p.payload.currency}（稅前 ${p.payload.gross}）`
             : p.source === 'broker' ? `券商成交 · ${p.payload?.shares ?? '?'} 股 @ ${p.payload?.price ?? '?'}`
-            : p.source === 'shortcut' ? `捷徑${p.payload?.category ? ` · ${p.payload.category}（找不到這個分類）` : ''}`
+            : p.source === 'shortcut' ? `捷徑${p.payload?.category && !p.payload?.category_id ? ` · ${p.payload.category}（找不到這個分類）` : ''}${p.payload?.maybe_dup ? ' · 可能已經記過' : ''}`
               : `${describe(rule)}${rule?.split ? ` · 分帳 · 總額 ${fmt(rule.amount)}` : ''} · ${acc?.name ?? ''}`;
           return (
             <div key={p.id} className="item" style={{ flexWrap: 'wrap' }}>

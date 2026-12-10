@@ -11,7 +11,7 @@ import { APP } from '../config.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { openBackupFile } from '../lib/backupFile.js';
 import { updatedLabel } from '../lib/dates.js';
-import { runPrfTest } from '../lib/prfTest.js';
+import { EncryptionSettings } from '../ui/E2EEGate.jsx';
 
 // ---------------------------------------------------------------------
 /** 自動備份：每天在資料庫存快照，再加密存一份到私人 GitHub repo */
@@ -208,6 +208,7 @@ export function Settings() {
           <Item left={<Tile name="user" />} title={user.demo ? '試用模式' : user.email} sub={user.demo ? '資料只存在這台裝置的瀏覽器' : 'Email 登入'} />
         </div>
       </Section>
+      {backend.encrypted && <Section title="加密"><EncryptionSettings backend={backend} user={user} /></Section>}
       {!user.demo && <BackupSection />}
       {!user.demo && (
         <Section title="Passkey（Face ID 登入）">
@@ -310,31 +311,7 @@ export function Settings() {
         </div>
       </Section>
       <p className="small muted center">{APP.name} · 版本 {APP.version}</p>
-      <PrfTest />
     </Page>
-  );
-}
-
-// 端對端加密的可行性測試（暫時）
-function PrfTest() {
-  const [res, setRes] = useState(null);
-  const [busy, setBusy] = useState(false);
-  async function go() {
-    setBusy(true); setRes(null);
-    try { setRes(await runPrfTest()); }
-    catch (e) { setRes({ ok: false, lines: [`失敗：${e?.name ?? ''} ${e?.message ?? e}`] }); }
-    finally { setBusy(false); }
-  }
-  return (
-    <div className="center" style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
-      <button type="button" className="btn" disabled={busy} onClick={go}>{busy ? '測試中…' : '加密測試'}</button>
-      {res && (
-        <div className="card small" style={{ textAlign: 'left', width: '100%' }}>
-          {res.lines.map((l, i) => <div key={i}>{l}</div>)}
-          <div style={{ marginTop: 6, fontWeight: 700 }}>{res.ok ? '結果：可以用 Face ID 解鎖加密 ✓' : '結果：這台不能用 Face ID 解鎖 ✗'}</div>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -342,7 +319,7 @@ function PrfTest() {
 export function Privacy({ standalone, onClose }) {
   const body = (
     <div className="card prose">
-      <p style={{ marginTop: 0 }}>最後更新：2026 年 11 月 24 日</p>
+      <p style={{ marginTop: 0 }}>最後更新：2026 年 12 月 10 日</p>
       <h3>我們收集什麼</h3>
       <ul>
         <li>註冊用的 Email，以及你綁定的 Passkey 公鑰（不含生物特徵，Face ID 資料不會離開你的裝置）。</li>
@@ -352,6 +329,8 @@ export function Privacy({ standalone, onClose }) {
       <h3>怎麼保存</h3>
       <ul>
         <li>資料存在 Supabase（Postgres）資料庫。每個人只讀寫得到自己的資料，這由資料庫的 Row Level Security 保證，不靠前端程式。</li>
+        <li>端對端加密：金額、備註、交易對象、帳戶和分類名稱、股票、設定在你的手機上加密後才上傳，鑰匙只在你的裝置（Face ID 或復原碼解開），開發者看不到內容。伺服器看得到的只有日期、收入／支出／轉帳類型、筆數。</li>
+        <li>刷卡推播、捷徑送進來的待確認項目，在你按確認或略過之前是原文，處理完就刪掉原文。</li>
         <li>網頁只放公開的 publishable key；能略過權限的 secret key 只放在後端（GitHub Actions Secrets）。</li>
         <li>試用模式的資料只存在你這台裝置的瀏覽器，不會上傳。</li>
       </ul>
