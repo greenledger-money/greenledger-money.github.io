@@ -7,7 +7,7 @@ import { evaluate, hasOperator, press } from '../lib/calc.js';
 import { fmt, round2 } from '../lib/money.js';
 import { addDays, fromInputDateTime, toInputDateTime, todayStr } from '../lib/dates.js';
 import { exceptionSource, validateCategory } from '../lib/categories.js';
-import { costRate, foreignFeeOf, foreignToTwd } from '../lib/ledger.js';
+import { costRate, foreignFeeOf, foreignToTwd, splitShares } from '../lib/ledger.js';
 
 const CUR_NAMES = { TWD: '台幣', JPY: '日圓', USD: '美元', KRW: '韓元', EUR: '歐元', THB: '泰銖', HKD: '港幣', CNY: '人民幣', SGD: '新幣', GBP: '英鎊', AUD: '澳幣', CAD: '加幣', CHF: '瑞郎', NZD: '紐幣' };
 
@@ -93,6 +93,8 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
   const [split, setSplit] = useState(src.split_mine != null);
   const [spread, setSpread] = useState(src.spread_months ? String(src.spread_months) : '');
   const [who, setWho] = useState(src.counterparty ?? '');
+  // 分帳幫好幾個人代墊：每個人一列（名字＋金額；金額沒填就平分）。金額放在 ex[`p_${id}`]，跟計算機共用
+  const [mates, setMates] = useState(() => [{ id: 1, name: src.counterparty ?? '' }]);
   const [fxRate, setFxRate] = useState(original ? String(Number(original.fx_rate)) : '');
   const [toFxRate, setToFxRate] = useState(original?.to_fx_rate ? String(Number(original.to_fx_rate)) : '');
   const [manual, setManual] = useState({ fx: !!original, toFx: !!original, toAmount: !!original, twd: !!original?.orig_currency });
@@ -172,7 +174,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
     if (!active) setActive('amount');
     const replace = freshAmount && field === 'amount' && /^[0-9.]/.test(k);
     if (field === 'amount') setFreshAmount(false);
-    setEx((e) => ({ ...e, [field]: press(replace ? '' : e[field], k) }));
+    setEx((e) => ({ ...e, [field]: press(replace ? '' : e[field] ?? '', k) }));
     if (field === 'to_amount') setManual((m) => ({ ...m, toAmount: true }));
     if (field === 'twd') setManual((m) => ({ ...m, twd: true }));
     if (field === 'amount' && foreignPay) setManual((m) => ({ ...m, twd: false })); // 改了外幣金額 → 台幣重算
@@ -200,7 +202,7 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       note, is_exception: isException, fx_rate: Number(fxRate), to_account_id: toAcc?.id, to_amount: toAmount,
       to_fx_rate: Number(toFxRate) || 1, fee: type === 'transfer' ? evaluate(ex.fee) ?? 0 : 0,
       pending_item_id: initial.pending_item_id, source: initial.source,
-      counterparty: (split || friendsXfer) ? (who.trim() || null) : null,
+      counterparty: friendsXfer ? (who.trim() || null) : null,
       spread_months: type !== 'transfer' && Number(spread) >= 2 ? Number(spread) : null,
     };
     if (foreignPay) Object.assign(form, { amount: twdAmount, fx_rate: 1, orig_currency: foreignPay, orig_amount: amount });
@@ -210,9 +212,28 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       if (mine > amount) throw new Error('自己的部分不能大於總額');
       if (!data.friendsOwe) throw new Error('找不到「應收款」帳戶');
       form.split = { mine };
+      if (mates.length > 1) {
+        if (mates.some((m) => !m.name.trim())) throw new Error('請填每個人的名字');
+        const fixed = mates.map((m) => evaluate(ex[`p_${m.id}`] ?? ''));
+        if (fixed.some((v) => v != null && v < 0)) throw new Error('金額不能是負的');
+        const shares = splitShares(amount - mine, fixed);
+        if (shares.some((v) => v < 0)) throw new Error('每個人的金額加起來超過總額了');
+        form.split.people = mates.map((m, i) => ({ name: m.name.trim(), amount: shares[i] }));
+        form.counterparty = null;
+      } else {
+        form.counterparty = mates[0].name.trim() || null;
+      }
       if (foreignPay) {
         // 分帳＋外幣：自己的部分照同樣比例換成台幣，原幣金額寫進備註
-        form.split = { mine: Math.round((mine * twdAmount) / amount) };
+        const r = twdAmount / amount;
+        const mineTwd = Math.round(mine * r);
+        form.split = { mine: mineTwd };
+        if (mates.length > 1) {
+          const rest = twdAmount - mineTwd;
+          const ppl = mates.map((m, i) => ({ name: m.name.trim(), amount: Math.round(splitShares(amount - mine, mates.map((x) => evaluate(ex[`p_${x.id}`] ?? '')))[i] * r) }));
+          ppl[ppl.length - 1].amount += rest - ppl.reduce((a, p) => a + p.amount, 0);
+          form.split.people = ppl;
+        }
         form.note = `${note}${note ? ' ' : ''}（${foreignPay} ${amount}）`;
         form.orig_currency = null; form.orig_amount = null;
       }
@@ -334,14 +355,40 @@ export default function EntrySheet({ original, initial = {}, onClose }) {
       )}
     </>
   );
+  const rest = Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0));
+  const shares = splitShares(rest, mates.map((m) => evaluate(ex[`p_${m.id}`] ?? '')));
+  const cur = foreignPay ?? currency;
+  const removeMate = (id) => { setMates((ms) => ms.filter((m) => m.id !== id)); setEx((e) => { const { [`p_${id}`]: _, ...r } = e; return r; }); setActive(null); };
+  const addMate = () => setMates((ms) => [...ms, { id: Math.max(...ms.map((m) => m.id)) + 1, name: '' }]);
   const splitBlock = (
     <>
       {split && (
         <div className="formlist">
-          <div className="frow"><span className="lbl">自己的部分</span><div className="ctrl"><MiniAmount label="自己的部分" expr={ex.mine} active={active === 'mine'} onFocus={() => setActive('mine')} currency={foreignPay ?? currency} placeholder="沒吃就填 0" /></div></div>
-          {whoRow}
+          <div className="frow"><span className="lbl">自己的部分</span><div className="ctrl"><MiniAmount label="自己的部分" expr={ex.mine} active={active === 'mine'} onFocus={() => setActive('mine')} currency={cur} placeholder="沒吃就填 0" /></div></div>
+          {mates.map((m, i) => (
+            <div className="frow" key={m.id}>
+              {mates.length === 1 && <span className="lbl">誰</span>}
+              <div className="ctrl grow">
+                <input list="who-list" maxLength={40} value={m.name} aria-label="朋友的名字" style={mates.length > 1 ? { textAlign: 'left' } : undefined}
+                  placeholder={mates.length > 1 ? '名字' : '朋友的名字（可不填）'} onFocus={() => setActive(null)}
+                  onChange={(e) => setMates((ms) => ms.map((x) => (x.id === m.id ? { ...x, name: e.target.value } : x)))} />
+              </div>
+              {mates.length > 1 && (
+                <>
+                  <div className="ctrl" style={{ flex: '0 0 auto', minWidth: 96 }}>
+                    <MiniAmount label={`${m.name || '這個人'}的金額`} expr={ex[`p_${m.id}`] ?? ''} active={active === `p_${m.id}`} onFocus={() => setActive(`p_${m.id}`)} currency={cur} placeholder={fmt(shares[i], cur)} />
+                  </div>
+                  <button type="button" className="iconbtn" aria-label="移除" onClick={() => removeMate(m.id)}><Icon name="x" /></button>
+                </>
+              )}
+            </div>
+          ))}
+          <datalist id="who-list">{people.map((n) => <option key={n} value={n} />)}</datalist>
+          <button type="button" className="frow" style={{ color: 'var(--accent)', border: 0, background: 'none', width: '100%', font: 'inherit', boxShadow: 'none', borderRadius: 0 }} onClick={addMate}>＋ 再加一個人（幫好幾個人代墊）</button>
           <div className="frow small muted" style={{ minHeight: 40 }}>
-            支出 {fmt(evaluate(ex.mine) ?? 0, foreignPay ?? currency)}，{fmt(Math.max(0, (amount ?? 0) - (evaluate(ex.mine) ?? 0)), foreignPay ?? currency)} 記到「應收款」
+            {mates.length > 1
+              ? `支出 ${fmt(evaluate(ex.mine) ?? 0, cur)}；應收款：${mates.map((m, i) => `${m.name.trim() || '？'} ${fmt(shares[i], cur)}`).join('、')}`
+              : `支出 ${fmt(evaluate(ex.mine) ?? 0, cur)}，${fmt(rest, cur)} 記到「應收款」`}
           </div>
         </div>
       )}

@@ -183,7 +183,21 @@ export function netWorthSeries({ accounts, txns, monthKeys, fx, stockValueAt, no
  * 分帳：總額裡「自己的部分」記支出，其餘轉進「應收款」。
  * 帳戶是外幣時，應收款（台幣）收到的金額用匯率換算。
  */
-export function buildSplit({ accountId, total, mine, categoryId, occurredAt, note = '', friendsOweId, fxRate = 1, isException = false, counterparty = null }) {
+/**
+ * 多人代墊：rest＝總額−自己的部分；fixed＝每個人自己填的金額（沒填是 null）。
+ * 沒填的人平分剩下的錢（最後一個人吸收零頭）。回傳每個人的金額。
+ */
+export function splitShares(rest, fixed) {
+  const autos = fixed.map((v, i) => (v == null ? i : -1)).filter((i) => i >= 0);
+  const left = round2(Number(rest) - fixed.reduce((a, v) => a + (v ?? 0), 0));
+  const share = autos.length ? round2(left / autos.length) : 0;
+  return fixed.map((v, i) => {
+    if (v != null) return round2(v);
+    return i === autos[autos.length - 1] ? round2(left - share * (autos.length - 1)) : share;
+  });
+}
+
+export function buildSplit({ accountId, total, mine, categoryId, occurredAt, note = '', friendsOweId, fxRate = 1, isException = false, counterparty = null, people = null }) {
   const others = round2(Number(total) - Number(mine));
   if (!(Number(total) > 0)) throw new Error('請輸入總額');
   if (Number(mine) < 0 || others < 0) throw new Error('自己的部分不能大於總額');
@@ -195,11 +209,18 @@ export function buildSplit({ accountId, total, mine, categoryId, occurredAt, not
       fx_rate: fxRate, category_id: categoryId, note, is_exception: isException, group_id: group, source: 'split',
     });
   }
-  if (others > 0) {
+  // 幫好幾個人代墊：每個人一筆轉進應收款（應收款頁面按人分）
+  const list = people?.length ? people : [{ name: counterparty, amount: others }];
+  if (people?.length && Math.abs(round2(people.reduce((a, p) => a + Number(p.amount), 0)) - others) > 0.005) {
+    throw new Error('每個人的金額加起來要等於總額減掉自己的部分');
+  }
+  for (const p of list) {
+    const amt = round2(Number(p.amount));
+    if (!(amt > 0)) continue;
     rows.push({
-      id: uid(), type: 'transfer', occurred_at: occurredAt, account_id: accountId, amount: others, fx_rate: fxRate,
-      to_account_id: friendsOweId, to_amount: round2(others * fxRate), to_fx_rate: 1,
-      note: note ? `${note}（代墊）` : '代墊', is_exception: false, group_id: group, source: 'split', counterparty: counterparty || null,
+      id: uid(), type: 'transfer', occurred_at: occurredAt, account_id: accountId, amount: amt, fx_rate: fxRate,
+      to_account_id: friendsOweId, to_amount: round2(amt * fxRate), to_fx_rate: 1,
+      note: note ? `${note}（代墊）` : '代墊', is_exception: false, group_id: group, source: 'split', counterparty: (p.name || '').trim() || null,
     });
   }
   return rows;

@@ -373,7 +373,7 @@ export function LedgerProvider({ backend, user, children }) {
           rows = buildSplit({
             accountId: base.account_id, total: base.amount, mine: Number(form.split.mine), categoryId: base.category_id,
             occurredAt: base.occurred_at, note: base.note, friendsOweId: d.friendsOwe.id, fxRate: base.fx_rate, isException: base.is_exception,
-            counterparty: base.counterparty,
+            counterparty: base.counterparty, people: form.split.people ?? null,
           });
           if (base.spread_months) rows.filter((r) => r.type === 'expense').forEach((r) => { r.spread_months = base.spread_months; });
           rows[0].pending_item_id = form.pending_item_id ?? null; // 固定收支分帳：確認待確認項目
