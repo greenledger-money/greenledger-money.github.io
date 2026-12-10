@@ -11,6 +11,7 @@ import { APP } from '../config.js';
 import { useBackupHealth } from '../ui/useBackup.js';
 import { openBackupFile } from '../lib/backupFile.js';
 import { updatedLabel } from '../lib/dates.js';
+import { runPrfTest } from '../lib/prfTest.js';
 
 // ---------------------------------------------------------------------
 /** 自動備份：每天在資料庫存快照，再加密存一份到私人 GitHub repo */
@@ -309,7 +310,31 @@ export function Settings() {
         </div>
       </Section>
       <p className="small muted center">{APP.name} · 版本 {APP.version}</p>
+      <PrfTest />
     </Page>
+  );
+}
+
+// 端對端加密的可行性測試（暫時）
+function PrfTest() {
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true); setRes(null);
+    try { setRes(await runPrfTest()); }
+    catch (e) { setRes({ ok: false, lines: [`失敗：${e?.name ?? ''} ${e?.message ?? e}`] }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="center" style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
+      <button type="button" className="btn" disabled={busy} onClick={go}>{busy ? '測試中…' : '加密測試'}</button>
+      {res && (
+        <div className="card small" style={{ textAlign: 'left', width: '100%' }}>
+          {res.lines.map((l, i) => <div key={i}>{l}</div>)}
+          <div style={{ marginTop: 6, fontWeight: 700 }}>{res.ok ? '結果：可以用 Face ID 解鎖加密 ✓' : '結果：這台不能用 Face ID 解鎖 ✗'}</div>
+        </div>
+      )}
+    </div>
   );
 }
 
